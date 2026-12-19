@@ -55,6 +55,8 @@ Una fila por usuario, creada al registrarse.
 | `notify_pomo`   | `boolean` | `true`      | Avisos de fin de fase de Pomodoro |
 | `notify_flow`   | `boolean` | `true`      | Aviso de descanso sugerido de Flowtime |
 | `break_reminder_min` | `integer` | `0`    | Recordatorio de pausa: 0 (desactivado), 25, 50 o 90 |
+| `sound_tone` | `text` | `bell` | Tono de todos los avisos: `bell`, `soft`, `digital`, `wood`, `glass`, `gong`, `bubble`, `harp`, `marimba`, `pulse`, `breeze`, `zen` |
+| `sound_repeat` | `integer` | `1` | Veces que suena el tono: 1 a 3 |
 
 ## `flow_pairs`
 
@@ -98,3 +100,4 @@ de `started_at` en la zona horaria de `settings.timezone`.
 | 1       | `00001_esquema_inicial.sql`   | Tablas, índices y restricciones                           |
 | 2       | `00002_idiomas_es_en.sql`     | Pasa a `es` los idiomas `pt` y `ca` y limita `settings.lang` a `es` o `en` (CHECK `settings_lang_check`) |
 | 3       | `00003_notificaciones.sql`    | Columnas de notificaciones en `settings` con sus CHECK (`settings_sound_volume_check`, `settings_break_reminder_check`) |
+| 4       | `00004_sonidos.sql`           | Tono de los avisos (uno para todos) y repeticiones en `settings` (`settings_sound_tone_check`, `settings_sound_repeat_check`) |

@@ -12,7 +12,7 @@ import (
 const createSettings = `-- name: CreateSettings :one
 INSERT INTO settings (user_id, timezone)
 VALUES ($1, $2)
-RETURNING user_id, lang, start_view, week_start, h12, show_seconds, chain_phases, timezone, pomo_work_min, pomo_rest_min, pomo_cycles, notify_system, notify_sound, sound_volume, notify_pomo, notify_flow, break_reminder_min
+RETURNING user_id, lang, start_view, week_start, h12, show_seconds, chain_phases, timezone, pomo_work_min, pomo_rest_min, pomo_cycles, notify_system, notify_sound, sound_volume, notify_pomo, notify_flow, break_reminder_min, sound_tone, sound_repeat
 `
 
 type CreateSettingsParams struct {
@@ -41,12 +41,14 @@ func (q *Queries) CreateSettings(ctx context.Context, arg CreateSettingsParams) 
 		&i.NotifyPomo,
 		&i.NotifyFlow,
 		&i.BreakReminderMin,
+		&i.SoundTone,
+		&i.SoundRepeat,
 	)
 	return i, err
 }
 
 const getSettings = `-- name: GetSettings :one
-SELECT user_id, lang, start_view, week_start, h12, show_seconds, chain_phases, timezone, pomo_work_min, pomo_rest_min, pomo_cycles, notify_system, notify_sound, sound_volume, notify_pomo, notify_flow, break_reminder_min FROM settings WHERE user_id = $1
+SELECT user_id, lang, start_view, week_start, h12, show_seconds, chain_phases, timezone, pomo_work_min, pomo_rest_min, pomo_cycles, notify_system, notify_sound, sound_volume, notify_pomo, notify_flow, break_reminder_min, sound_tone, sound_repeat FROM settings WHERE user_id = $1
 `
 
 func (q *Queries) GetSettings(ctx context.Context, userID int64) (Setting, error) {
@@ -70,6 +72,40 @@ func (q *Queries) GetSettings(ctx context.Context, userID int64) (Setting, error
 		&i.NotifyPomo,
 		&i.NotifyFlow,
 		&i.BreakReminderMin,
+		&i.SoundTone,
+		&i.SoundRepeat,
+	)
+	return i, err
+}
+
+const getSettingsForUpdate = `-- name: GetSettingsForUpdate :one
+SELECT user_id, lang, start_view, week_start, h12, show_seconds, chain_phases, timezone, pomo_work_min, pomo_rest_min, pomo_cycles, notify_system, notify_sound, sound_volume, notify_pomo, notify_flow, break_reminder_min, sound_tone, sound_repeat FROM settings WHERE user_id = $1 FOR UPDATE
+`
+
+// Bloquea la fila hasta el final de la transacción: dos PATCH /settings seguidos no se pisan.
+func (q *Queries) GetSettingsForUpdate(ctx context.Context, userID int64) (Setting, error) {
+	row := q.db.QueryRow(ctx, getSettingsForUpdate, userID)
+	var i Setting
+	err := row.Scan(
+		&i.UserID,
+		&i.Lang,
+		&i.StartView,
+		&i.WeekStart,
+		&i.H12,
+		&i.ShowSeconds,
+		&i.ChainPhases,
+		&i.Timezone,
+		&i.PomoWorkMin,
+		&i.PomoRestMin,
+		&i.PomoCycles,
+		&i.NotifySystem,
+		&i.NotifySound,
+		&i.SoundVolume,
+		&i.NotifyPomo,
+		&i.NotifyFlow,
+		&i.BreakReminderMin,
+		&i.SoundTone,
+		&i.SoundRepeat,
 	)
 	return i, err
 }
@@ -91,9 +127,11 @@ UPDATE settings SET
     sound_volume = $14,
     notify_pomo = $15,
     notify_flow = $16,
-    break_reminder_min = $17
+    break_reminder_min = $17,
+    sound_tone = $18,
+    sound_repeat = $19
 WHERE user_id = $1
-RETURNING user_id, lang, start_view, week_start, h12, show_seconds, chain_phases, timezone, pomo_work_min, pomo_rest_min, pomo_cycles, notify_system, notify_sound, sound_volume, notify_pomo, notify_flow, break_reminder_min
+RETURNING user_id, lang, start_view, week_start, h12, show_seconds, chain_phases, timezone, pomo_work_min, pomo_rest_min, pomo_cycles, notify_system, notify_sound, sound_volume, notify_pomo, notify_flow, break_reminder_min, sound_tone, sound_repeat
 `
 
 type UpdateSettingsParams struct {
@@ -114,6 +152,8 @@ type UpdateSettingsParams struct {
 	NotifyPomo       bool
 	NotifyFlow       bool
 	BreakReminderMin int32
+	SoundTone        string
+	SoundRepeat      int32
 }
 
 func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) (Setting, error) {
@@ -135,6 +175,8 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		arg.NotifyPomo,
 		arg.NotifyFlow,
 		arg.BreakReminderMin,
+		arg.SoundTone,
+		arg.SoundRepeat,
 	)
 	var i Setting
 	err := row.Scan(
@@ -155,6 +197,8 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		&i.NotifyPomo,
 		&i.NotifyFlow,
 		&i.BreakReminderMin,
+		&i.SoundTone,
+		&i.SoundRepeat,
 	)
 	return i, err
 }

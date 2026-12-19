@@ -114,7 +114,7 @@ Go con `net/http` estándar, pgx v5, consultas generadas con sqlc y migraciones 
 | `POST /auth/logout`           | Cierra la sesión actual                                        |
 | `GET /me` · `PATCH /me`       | Ver o cambiar `{name?, email?}`                                |
 | `POST /me/password`           | `{current, new}` (mínimo 6 caracteres)                         |
-| `GET /settings` · `PATCH /settings` | Ajustes (cambios parciales); `lang` solo `es` o `en`; notificaciones: `notify_system`, `notify_sound`, `sound_volume` (0–100), `notify_pomo`, `notify_flow`, `break_reminder_min` (0, 25, 50 o 90) |
+| `GET /settings` · `PATCH /settings` | Ajustes (cambios parciales); `lang` solo `es` o `en`; notificaciones: `notify_system`, `notify_sound`, `sound_volume` (0–100), `notify_pomo`, `notify_flow`, `break_reminder_min` (0, 25, 50 o 90); sonido: `sound_tone` (`bell`, `soft`, `digital`, `wood`, `glass`, `gong`, `bubble`, `harp`, `marimba`, `pulse`, `breeze` o `zen`) y `sound_repeat` (1–3) |
 | `GET /pairs` · `POST /pairs`  | Pares de Flowtime; el nuevo queda seleccionado                 |
 | `PATCH /pairs/{id}`           | `{work_min?, rest_min?, position?, is_selected?: true}`        |
 | `DELETE /pairs/{id}`          | No permite borrar el último par (409)                          |
@@ -131,7 +131,10 @@ Los errores llegan como `{"code": "email_taken", "error": "Ya hay una cuenta con
 `errors`); `error` es un texto en español para quien use la API a mano. Algunos códigos:
 `invalid_email`, `password_too_short`, `email_taken`, `invalid_credentials`, `wrong_password`,
 `session_expired`, `invalid_lang`, `last_pair`, `invalid_json`, `internal`,
-`sound_volume_range`, `invalid_break_reminder`.
+`sound_volume_range`, `invalid_break_reminder`, `invalid_sound_tone`, `sound_repeat_range`.
+
+`PATCH /settings` lee, valida y escribe en una transacción con la fila bloqueada
+(`SELECT … FOR UPDATE`): dos cambios parciales que lleguen a la vez no se pisan.
 
 `GET /sessions/week` calcula la semana que contiene hoy en `settings.timezone`, empezando en
 lunes o en domingo según `settings.week_start`, y devuelve siempre los 7 días en orden:
@@ -156,6 +159,8 @@ curl -b c.txt -X PATCH -H 'Content-Type: application/json' -d '{"lang":"pt"}' $B
 curl -b c.txt -X PATCH -H 'Content-Type: application/json' -d '{"week_start":"sun"}' $B/settings
 curl -b c.txt -X PATCH -H 'Content-Type: application/json' -d '{"break_reminder_min":30}' $B/settings  # 400 invalid_break_reminder
 curl -b c.txt -X PATCH -H 'Content-Type: application/json' -d '{"notify_sound":false,"break_reminder_min":50}' $B/settings
+curl -b c.txt -X PATCH -H 'Content-Type: application/json' -d '{"sound_tone":"marimba","sound_repeat":2}' $B/settings
+curl -b c.txt -X PATCH -H 'Content-Type: application/json' -d '{"sound_tone":"trompeta"}' $B/settings  # 400 invalid_sound_tone
 curl -b c.txt "$B/sessions/export?lang=en"
 ```
 

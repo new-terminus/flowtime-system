@@ -46,6 +46,8 @@ type Setting struct {
 	NotifyPomo       bool
 	NotifyFlow       bool
 	BreakReminderMin int32
+	SoundTone        string
+	SoundRepeat      int32
 }
 
 type User struct {

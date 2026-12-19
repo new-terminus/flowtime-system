@@ -6,6 +6,10 @@ RETURNING *;
 -- name: GetSettings :one
 SELECT * FROM settings WHERE user_id = $1;
 
+-- name: GetSettingsForUpdate :one
+-- Bloquea la fila hasta el final de la transacción: dos PATCH /settings seguidos no se pisan.
+SELECT * FROM settings WHERE user_id = $1 FOR UPDATE;
+
 -- name: UpdateSettings :one
 UPDATE settings SET
     lang = $2,
@@ -23,6 +27,8 @@ UPDATE settings SET
     sound_volume = $14,
     notify_pomo = $15,
     notify_flow = $16,
-    break_reminder_min = $17
+    break_reminder_min = $17,
+    sound_tone = $18,
+    sound_repeat = $19
 WHERE user_id = $1
 RETURNING *;

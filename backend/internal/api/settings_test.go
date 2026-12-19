@@ -12,6 +12,7 @@ func defaultSettings() store.Setting {
 		UserID: 7, Lang: "es", StartView: "home", WeekStart: "mon", ShowSeconds: true, ChainPhases: true,
 		Timezone: "UTC", PomoWorkMin: 25, PomoRestMin: 5, PomoCycles: 4,
 		NotifySound: true, SoundVolume: 60, NotifyPomo: true, NotifyFlow: true,
+		SoundTone: "bell", SoundRepeat: 1,
 	}
 }
 
@@ -66,6 +67,12 @@ func TestApplySettingsValidacion(t *testing.T) {
 		{"volumen negativo", settingsPatch{SoundVolume: ptr(int32(-1))}, "sound_volume_range"},
 		{"recordatorio 30", settingsPatch{BreakReminderMin: ptr(int32(30))}, "invalid_break_reminder"},
 		{"recordatorio negativo", settingsPatch{BreakReminderMin: ptr(int32(-25))}, "invalid_break_reminder"},
+		{"tono desconocido", settingsPatch{SoundTone: ptr("trompeta")}, "invalid_sound_tone"},
+		{"tono vacío", settingsPatch{SoundTone: ptr("")}, "invalid_sound_tone"},
+		{"tono en mayúsculas", settingsPatch{SoundTone: ptr("Bell")}, "invalid_sound_tone"},
+		{"tono ninguno", settingsPatch{SoundTone: ptr("none")}, "invalid_sound_tone"},
+		{"repeticiones 0", settingsPatch{SoundRepeat: ptr(int32(0))}, "sound_repeat_range"},
+		{"repeticiones 4", settingsPatch{SoundRepeat: ptr(int32(4))}, "sound_repeat_range"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -81,6 +88,35 @@ func TestApplySettingsValidacion(t *testing.T) {
 	for _, m := range breakReminders {
 		if _, err := applySettings(defaultSettings(), settingsPatch{BreakReminderMin: ptr(m)}); err != nil {
 			t.Fatalf("recordatorio %d rechazado: %+v", m, err)
+		}
+	}
+}
+
+func TestApplySettingsSonido(t *testing.T) {
+	p, err := applySettings(defaultSettings(), settingsPatch{SoundTone: ptr("marimba"), SoundRepeat: ptr(int32(3))})
+	if err != nil {
+		t.Fatalf("error inesperado: %+v", err)
+	}
+	if p.SoundTone != "marimba" || p.SoundRepeat != 3 {
+		t.Fatalf("no se aplicó el tono: %+v", p)
+	}
+	if p.SoundVolume != 60 || !p.NotifySound {
+		t.Fatalf("cambió algo que no se pidió: %+v", p)
+	}
+	// Un cambio parcial deja el tono como estaba.
+	q, err := applySettings(defaultSettings(), settingsPatch{SoundRepeat: ptr(int32(2))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.SoundTone != "bell" || q.SoundRepeat != 2 {
+		t.Fatalf("un cambio parcial tocó el tono: %+v", q)
+	}
+	if len(tones) != 12 {
+		t.Fatalf("el catálogo debería tener 12 tonos, tiene %d", len(tones))
+	}
+	for _, tone := range tones {
+		if _, err := applySettings(defaultSettings(), settingsPatch{SoundTone: ptr(tone)}); err != nil {
+			t.Fatalf("tono %q rechazado: %+v", tone, err)
 		}
 	}
 }

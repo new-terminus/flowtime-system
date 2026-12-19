@@ -24,6 +24,8 @@ type settingsJSON struct {
 	NotifyPomo       bool   `json:"notify_pomo"`
 	NotifyFlow       bool   `json:"notify_flow"`
 	BreakReminderMin int32  `json:"break_reminder_min"`
+	SoundTone        string `json:"sound_tone"`
+	SoundRepeat      int32  `json:"sound_repeat"`
 }
 
 func toSettings(s store.Setting) settingsJSON {
@@ -33,6 +35,7 @@ func toSettings(s store.Setting) settingsJSON {
 		PomoWorkMin: s.PomoWorkMin, PomoRestMin: s.PomoRestMin, PomoCycles: s.PomoCycles,
 		NotifySystem: s.NotifySystem, NotifySound: s.NotifySound, SoundVolume: s.SoundVolume,
 		NotifyPomo: s.NotifyPomo, NotifyFlow: s.NotifyFlow, BreakReminderMin: s.BreakReminderMin,
+		SoundTone: s.SoundTone, SoundRepeat: s.SoundRepeat,
 	}
 }
 
@@ -80,10 +83,15 @@ type settingsPatch struct {
 	NotifyPomo       *bool   `json:"notify_pomo"`
 	NotifyFlow       *bool   `json:"notify_flow"`
 	BreakReminderMin *int32  `json:"break_reminder_min"`
+	SoundTone        *string `json:"sound_tone"`
+	SoundRepeat      *int32  `json:"sound_repeat"`
 }
 
 // BreakReminders son los minutos permitidos para el recordatorio de pausa (0 = desactivado).
 var breakReminders = []int32{0, 25, 50, 90}
+
+// Tones son los tonos de aviso que sintetiza el navegador (uno para todos los avisos).
+var tones = []string{"bell", "soft", "digital", "wood", "glass", "gong", "bubble", "harp", "marimba", "pulse", "breeze", "zen"}
 
 // applySettings valida un cambio parcial sobre los ajustes actuales y devuelve los parámetros
 // de la actualización. Las mismas reglas están en la base como CHECK.
@@ -94,6 +102,7 @@ func applySettings(cur store.Setting, in settingsPatch) (store.UpdateSettingsPar
 		PomoWorkMin: cur.PomoWorkMin, PomoRestMin: cur.PomoRestMin, PomoCycles: cur.PomoCycles,
 		NotifySystem: cur.NotifySystem, NotifySound: cur.NotifySound, SoundVolume: cur.SoundVolume,
 		NotifyPomo: cur.NotifyPomo, NotifyFlow: cur.NotifyFlow, BreakReminderMin: cur.BreakReminderMin,
+		SoundTone: cur.SoundTone, SoundRepeat: cur.SoundRepeat,
 	}
 	choices := []struct {
 		v    *string
@@ -105,6 +114,7 @@ func applySettings(cur store.Setting, in settingsPatch) (store.UpdateSettingsPar
 		{in.Lang, &p.Lang, []string{"es", "en"}, "invalid_lang", "Idioma no válido"},
 		{in.StartView, &p.StartView, []string{"home", "flow", "pomo"}, "invalid_start_view", "Pantalla al abrir no válida"},
 		{in.WeekStart, &p.WeekStart, []string{"mon", "sun"}, "invalid_week_start", "Inicio de semana no válido"},
+		{in.SoundTone, &p.SoundTone, tones, "invalid_sound_tone", "Tono de aviso no válido"},
 	}
 	for _, c := range choices {
 		if c.v == nil {
@@ -132,6 +142,7 @@ func applySettings(cur store.Setting, in settingsPatch) (store.UpdateSettingsPar
 		{in.PomoRestMin, &p.PomoRestMin, 1, 30, "pomo_rest_range", "El descanso de Pomodoro debe estar entre 1 y 30 min"},
 		{in.PomoCycles, &p.PomoCycles, 1, 8, "pomo_cycles_range", "Los ciclos deben estar entre 1 y 8"},
 		{in.SoundVolume, &p.SoundVolume, 0, 100, "sound_volume_range", "El volumen debe estar entre 0 y 100"},
+		{in.SoundRepeat, &p.SoundRepeat, 1, 3, "sound_repeat_range", "Las repeticiones deben estar entre 1 y 3"},
 	}
 	for _, rg := range ranges {
 		if rg.v == nil {
@@ -169,7 +180,17 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request, u store.U
 	if !readJSON(w, r, &in) {
 		return
 	}
-	cur, err := s.q.GetSettings(r.Context(), u.ID)
+	// Leer, validar y escribir en una transacción con la fila bloqueada: si llegan dos cambios
+	// parciales a la vez (p. ej. dos selectores tocados seguidos), el segundo parte del
+	// resultado del primero en lugar de sobrescribirlo con los valores antiguos.
+	tx, err := s.pool.Begin(r.Context())
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	q := s.q.WithTx(tx)
+	cur, err := q.GetSettingsForUpdate(r.Context(), u.ID)
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -179,7 +200,10 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request, u store.U
 		badRequest(w, ferr)
 		return
 	}
-	st, err := s.q.UpdateSettings(r.Context(), p)
+	st, err := q.UpdateSettings(r.Context(), p)
+	if err == nil {
+		err = tx.Commit(r.Context())
+	}
 	if err != nil {
 		serverError(w, r, err)
 		return
