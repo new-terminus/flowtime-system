@@ -44,6 +44,11 @@ async function newPage(width, height) {
 	page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
 	return page;
 }
+// Quita de la lista un error esperado (p. ej. un 401 o 409 provocado a propósito).
+const dropError = (match) => {
+	const i = errors.findLastIndex(match);
+	if (i >= 0) errors.splice(i, 1);
+};
 const shot = (page, name) => page.screenshot({ path: `${OUT}/${name}.png`, fullPage: true });
 const text = (page, sel) => page.$eval(sel, (e) => e.textContent.trim());
 const click = async (page, sel) => {
@@ -76,19 +81,23 @@ const email = `prueba${Date.now()}@ejemplo.com`;
 // ---------------- Escritorio (1100 px) ----------------
 let page = await newPage(1100, 760);
 await page.goto(BASE + '/', { waitUntil: 'networkidle0' });
-await shot(page, '01-inicio-sin-sesion-1100');
-ok('Inicio sin sesión muestra estado vacío', !!(await page.$('.empty')));
+await shot(page, '01-presentacion-1100');
+ok('Sin sesión: / muestra la presentación', !!(await page.$('.hero .showcase')) && !(await page.$('aside')));
 
-// Registro
-await click(page, '#account-btn');
-await page.waitForSelector('dialog#acct[open]');
+// Registro completo desde la presentación: página propia, termina dentro de la app.
+await click(page, '#cta-signup');
+await page.waitForSelector('#f-name');
+ok('Registro: página propia /registro', new URL(page.url()).pathname === '/registro' && !(await page.$('dialog')));
 await shot(page, '02-crear-cuenta-1100');
-await page.type('input[placeholder="Nombre"]', 'Lucía Prueba');
-await page.type('input[placeholder="Correo"]', email);
-await page.type('input[placeholder="Contraseña"]', 'secreto1');
-await click(page, '#auth-form button[type=submit]');
+await page.type('#f-name', 'Lucía Prueba');
+await page.type('#f-email', email);
+await page.type('#f-pass', 'secreto1');
+await page.keyboard.press('Enter');
 ok('Registro: aviso de bienvenida', (await toast(page, 'Hola')) === 'Hola, Lucía');
+await page.waitForSelector('#h-home');
+ok('Registro: termina dentro de la app (/inicio)', new URL(page.url()).pathname === '/inicio', page.url());
 ok('Registro: avatar con inicial', (await text(page, '#account-btn .tile')) === 'L');
+ok('Inicio de una cuenta nueva: estado vacío', !!(await page.$('.empty')));
 await shot(page, '03-inicio-con-sesion-1100');
 
 // Flowtime: iniciar desde Inicio, cambiar de fase, recargar y terminar
@@ -179,23 +188,31 @@ ok('Configuración: contador de historial', (await text(page, '[aria-labelledby=
 await click(page, '[role=radio][aria-checked=false]:nth-child(2)'); // Domingo
 await shot(page, '09-configuracion-1100');
 
-// Menú de cuenta y cierre de sesión
+// Menú de cuenta: solo Cerrar sesión (no hay ventana de acceso) y cierre de sesión
 await click(page, '#account-btn');
 await page.waitForSelector('#acct-menu');
 ok('Menú de cuenta muestra el nombre editado', (await text(page, '#acct-menu .who p')) === 'Lucía Editada');
+const menu = await page.evaluate(() => ({
+	buttons: [...document.querySelectorAll('#acct-menu button, #acct-menu a, #acct-menu input')].map((b) => b.textContent.trim()),
+	dialogs: document.querySelectorAll('dialog, [role=dialog]').length
+}));
+ok('Mi cuenta: solo muestra Cerrar sesión y no existe el diálogo', menu.buttons.join() === 'Cerrar sesión' && menu.dialogs === 0, JSON.stringify(menu));
 await shot(page, '10-menu-cuenta-1100');
 await click(page, '#logout');
 ok('Cerrar sesión', (await toast(page, 'Sesión')) === 'Sesión cerrada');
-await sleep(300);
-ok('Sin sesión: Configuración ofrece iniciar sesión', (await text(page, '.card .row-l')) === 'Sin sesión');
+await page.waitForSelector('.hero');
+ok('Cerrar sesión lleva a /', new URL(page.url()).pathname === '/', page.url());
+ok('Cerrar sesión: la sesión se borra en el servidor', (await page.evaluate(() => fetch('/api/me').then((r) => r.status))) === 401);
+await sleep(100);
+dropError((e) => e.includes('401 GET') && e.includes('/api/me'));
 await shot(page, '11-sesion-cerrada-1100');
 
 // Volver a entrar con el correo y la contraseña nuevos
-await click(page, '#account-btn');
-await page.waitForSelector('dialog#acct[open]');
-const pre = await page.$eval('input[placeholder="Correo"]', (e) => e.value);
+await click(page, '#cta-signin');
+await page.waitForSelector('#f-pass');
+const pre = await page.$eval('#f-email', (e) => e.value);
 ok('Entrar: correo prerrellenado', pre === email2, pre);
-await page.type('input[placeholder="Contraseña"]', 'nueva123');
+await page.type('#f-pass', 'nueva123');
 await click(page, '#auth-form button[type=submit]');
 ok('Entrar con la contraseña nueva', (await toast(page, 'Hola')) === 'Hola, Lucía');
 await page.close();
@@ -245,9 +262,9 @@ await click(page, '#account-btn');
 await page.waitForSelector('#acct-menu');
 await shot(page, '18-menu-cuenta-400');
 await click(page, '#logout');
-await sleep(500);
-await click(page, '#account-btn');
-await page.waitForSelector('dialog#acct[open]');
+await page.waitForSelector('.hero');
+await click(page, '#cta-signin');
+await page.waitForSelector('#f-email');
 await shot(page, '19-entrar-400');
 await page.close();
 
@@ -459,21 +476,23 @@ await i18nPass(400, 820, '400 px');
 	});
 	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
 	await sleep(400);
-	ok('Sin sesión con navegador en inglés: Home', (await text(p, '#h-home')) === 'Home' && (await p.$eval('html', (e) => e.lang)) === 'en');
-	await checkEnglish(p, 'Home sin sesión');
-	await click(p, '#account-btn');
-	await p.waitForSelector('dialog#acct[open]');
+	ok('Sin sesión con navegador en inglés: presentación en inglés', (await text(p, '#hero-h')) === 'Work at your pace. Rest on time.' && (await p.$eval('html', (e) => e.lang)) === 'en');
+	await checkEnglish(p, 'presentación sin sesión');
+	await click(p, '#cta-signup');
+	await p.waitForSelector('#f-name');
 	await click(p, '#auth-form button[type=submit]');
-	ok('Ventana de acceso: validación en inglés', (await text(p, '.err')) === 'Enter your name');
-	await checkEnglish(p, 'ventana Create account');
+	ok('Crear cuenta: validación en inglés', (await text(p, '.err')) === 'Enter your name');
+	await checkEnglish(p, 'página Create account');
 	await shot(p, '39-en-crear-cuenta-1100');
-	await click(p, '#tab-in');
-	await p.type('input[placeholder="Email"]', 'nadie@ejemplo.com');
-	await p.type('input[placeholder="Password"]', 'malmal1');
+	await click(p, '#auth-other');
+	await p.waitForFunction(() => location.pathname === '/entrar');
+	await p.waitForSelector('#f-email');
+	await p.type('#f-email', 'nadie@ejemplo.com');
+	await p.type('#f-pass', 'malmal1');
 	await click(p, '#auth-form button[type=submit]');
 	await p.waitForFunction(() => document.querySelector('.err')?.textContent.includes('Wrong'), { timeout: 5000 }).catch(() => {});
-	ok('Ventana de acceso: error de la API en inglés', (await text(p, '.err')) === 'Wrong email or password');
-	await checkEnglish(p, 'ventana Sign in');
+	ok('Entrar: error de la API (invalid_credentials) en inglés', (await text(p, '.err')) === 'Wrong email or password');
+	await checkEnglish(p, 'página Sign in');
 	await shot(p, '40-en-entrar-1100');
 	await p.setViewport({ width: 400, height: 820 });
 	await sleep(300);
@@ -513,16 +532,16 @@ if (process.env.DEMO) {
 
 // ---------------- Pantallas grandes y pequeñas: alto completo y sin desbordes ----------------
 // Con la demo si DEMO está puesto (si no, con una cuenta nueva). Capturas 50-…: sin sesión en
-// curso; 51-…: con Flowtime en marcha y Pomodoro empezado; 52-…: ventana Entrar; 53-…: menú Mi cuenta.
+// curso; 51-…: con Flowtime en marcha y Pomodoro empezado; 52-…: página Entrar; 53-…: menú Mi cuenta.
 {
 	const SIZES = [[1366, 768], [1920, 1080], [2560, 1440], [1100, 760], [400, 820]];
-	const VIEWS = [['inicio', '/'], ['flowtime', '/flowtime'], ['pomodoro', '/pomodoro'], ['configuracion', '/configuracion']];
+	const VIEWS = [['inicio', '/inicio'], ['flowtime', '/flowtime'], ['pomodoro', '/pomodoro'], ['configuracion', '/configuracion']];
 	// Mide la página: desborde horizontal, alto de la app, barra lateral y anillos.
 	const measure = (p) =>
 		p.evaluate(() => {
 			const de = document.documentElement;
 			const cw = de.clientWidth;
-			const out = [...document.querySelectorAll('.app *, dialog[open] *')].filter((e) => {
+			const out = [...document.querySelectorAll('.app *')].filter((e) => {
 				if (!e.getClientRects().length || e.closest('.sr, .label')) return false;
 				const r = e.getBoundingClientRect();
 				return r.right > cw + 0.5 || r.left < -0.5;
@@ -555,18 +574,15 @@ if (process.env.DEMO) {
 	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
 	await p.setViewport({ width: 1366, height: 768, deviceScaleFactor: 1 });
 
-	// Ventana Entrar sin sesión, a cada tamaño.
-	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
-	await click(p, '#account-btn');
-	await p.waitForSelector('dialog#acct[open]');
-	await click(p, '#tab-in');
+	// Página Entrar sin sesión, a cada tamaño: sin desbordes horizontales.
+	await p.goto(BASE + '/entrar', { waitUntil: 'networkidle0' });
 	for (const [w, h] of SIZES) {
 		await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
 		await sleep(250);
-		await checkSize(p, `Entrar ${w}×${h}`);
+		const ox = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+		ok(`Entrar ${w}×${h}: sin desborde horizontal`, ox <= 0, `${ox}px`);
 		await shot(p, `52-entrar-${w}x${h}`);
 	}
-	await p.keyboard.press('Escape');
 
 	const body = process.env.DEMO
 		? { url: '/api/auth/login', data: { email: 'nora@ejemplo.com', password: 'flowtime' } }
@@ -622,6 +638,8 @@ if (process.env.DEMO) {
 	const p = patch(await ctx.newPage());
 	await p.setViewport({ width: 1366, height: 768, deviceScaleFactor: 1 });
 	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+	await p.evaluate((em) => fetch('/api/auth/signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Tipo', email: em, password: 'secreto1', timezone: 'America/Lima' }) }), `tipo${Date.now()}@ejemplo.com`);
 	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
 	const font = await p.evaluate(async () => {
 		await document.fonts.ready;
@@ -1231,6 +1249,267 @@ if (process.env.DEMO) {
 	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
 	await sleep(500);
 	await p.screenshot({ path: `${OUT}/80-inicio-1920.png` });
+	await ctx.close();
+}
+
+// Captura una página pública a 1440 y 390 px (capturas 90-…).
+async function page_shot_sizes(p, url, name) {
+	for (const [w, h] of [[1440, 900], [390, 844]]) {
+		await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
+		await p.goto(BASE + url, { waitUntil: 'networkidle0' });
+		await sleep(1800);
+		const ox = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+		ok(`${url} ${w}×${h}: sin desborde horizontal${w < 900 ? ' y sin panel lateral' : ' y con vista lateral'}`, ox <= 0 && (w < 900) === !(await p.$eval('.auth-side', (e) => e.getClientRects().length)), `${ox}px`);
+		await shot(p, `90-${name}-${w}`);
+	}
+	await p.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+}
+
+// ---------------- Presentación, acceso y barra lateral (capturas 90-…) ----------------
+{
+	const fresh = async (w, h, lang) => {
+		const ctx = await browser.createBrowserContext();
+		const p = patch(await ctx.newPage());
+		await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
+		await p.emulateTimezone('America/Lima');
+		p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+		p.on('console', (m) => m.type() === 'error' && errors.push(`[console] ${m.text()}`));
+		if (lang) await p.evaluateOnNewDocument((l) => Object.defineProperty(navigator, 'language', { get: () => l }), lang);
+		return { ctx, p };
+	};
+	const path = (p) => {
+		const u = new URL(p.url());
+		return u.pathname + u.search;
+	};
+	// Recorre la página para que se vean las animaciones de entrada y vuelve arriba.
+	const fullShot = async (p, name) => {
+		const hgt = await p.evaluate(() => document.documentElement.scrollHeight);
+		for (let y = 0; y < hgt; y += 300) {
+			await p.evaluate((y) => scrollTo(0, y), y);
+			await sleep(40);
+		}
+		await p.evaluate(() => scrollTo(0, 0));
+		await sleep(1600);
+		await shot(p, name);
+	};
+
+	// 1. Sin sesión: / es la presentación; las rutas de la app redirigen (en el servidor) a Entrar.
+	let { ctx, p } = await fresh(1440, 900, 'es-ES');
+	const first = await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+	ok('Presentación: / responde 200 sin sesión', first.status() === 200 && !!(await p.$('.hero')) && !!(await p.$('.showcase')));
+	const hero = await p.evaluate(() => ({
+		h1: document.querySelector('#hero-h').textContent.trim(),
+		ctas: [...document.querySelectorAll('.pub-head .btn')].map((a) => [a.textContent.trim(), a.getAttribute('href')]),
+		features: [...document.querySelectorAll('.feature h2')].map((e) => e.textContent.trim()),
+		traits: document.querySelectorAll('.traits li').length,
+		final: document.querySelector('.final a')?.getAttribute('href'),
+		img: document.querySelectorAll('.showcase img, .feature img').length,
+		rings: document.querySelectorAll('.showcase .dial, .showcase .pdial').length,
+		bars: document.querySelectorAll('.showcase .bcol').length
+	}));
+	ok(
+		'Presentación: cabecera, hero, vista del sistema (sin imágenes), secciones y cierre',
+		hero.ctas.map((c) => c.join(' ')).join() === 'Entrar /entrar,Crear cuenta /registro' &&
+			hero.features.join() === 'Flowtime,Pomodoro,Inicio,Notificaciones y sonidos' &&
+			hero.traits === 4 && hero.final === '/registro' && hero.img === 0 && hero.rings === 3 && hero.bars === 7,
+		JSON.stringify(hero)
+	);
+	for (const [w, h] of [[1920, 1080], [1440, 900], [390, 844]]) {
+		await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
+		await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+		const m = await p.evaluate(() => ({
+			ox: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+			hero: document.querySelector('.hero').getBoundingClientRect().width,
+			cols: getComputedStyle(document.querySelector('.hero')).gridTemplateColumns.split(' ').length,
+			fcols: getComputedStyle(document.querySelector('.features')).gridTemplateColumns.split(' ').length
+		}));
+		const want = w >= 1440 ? m.cols === 2 && m.fcols === 2 && m.hero > w * 0.8 : m.cols === 1 && m.fcols === 1;
+		ok(`Presentación ${w}×${h}: ${w >= 1440 ? 'usa el ancho (dos columnas)' : 'una sola columna'} y sin desborde`, m.ox <= 0 && want, JSON.stringify(m));
+		await fullShot(p, `90-presentacion-${w}`);
+	}
+	await p.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+	const r1 = await p.goto(BASE + '/flowtime', { waitUntil: 'networkidle0' });
+	ok('Sin sesión: /flowtime redirige a /entrar?next=/flowtime', path(p) === '/entrar?next=/flowtime' && r1.request().redirectChain()[0]?.response()?.status() === 302, path(p));
+	for (const r of ['/inicio', '/pomodoro', '/configuracion']) {
+		await p.goto(BASE + r, { waitUntil: 'networkidle0' });
+		ok(`Sin sesión: ${r} redirige a Entrar`, path(p) === `/entrar?next=${r}`, path(p));
+	}
+
+	// 2. Cambio de idioma en la presentación y en Entrar (se guarda en el navegador).
+	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+	ok('Idioma: es-ES abre la presentación en español', (await text(p, '#hero-h')) === 'Trabaja a tu ritmo. Descansa a tiempo.' && (await p.$eval('html', (e) => e.lang)) === 'es');
+	await click(p, '.lang-sw button[lang=en]');
+	await sleep(200);
+	ok(
+		'Idioma: el selector cambia la presentación a inglés al instante',
+		(await text(p, '#hero-h')) === 'Work at your pace. Rest on time.' && (await p.$eval('html', (e) => e.lang)) === 'en' && (await p.evaluate(() => localStorage.getItem('flowtime.lang'))) === 'en'
+	);
+	await checkEnglish(p, 'presentación tras el selector');
+	await click(p, '#cta-signin');
+	await p.waitForSelector('#f-email');
+	ok('Idioma: Entrar sigue en inglés', (await text(p, '#auth-h')) === 'Sign in' && (await text(p, 'label[for=f-pass]')) === 'Password');
+	await checkEnglish(p, 'Entrar en inglés');
+	await p.reload({ waitUntil: 'networkidle0' });
+	ok('Idioma: se mantiene tras recargar', (await text(p, '#auth-h')) === 'Sign in');
+	await click(p, '.lang-sw button[lang=es]');
+	await sleep(200);
+	ok('Idioma: el selector de Entrar vuelve a español', (await text(p, '#auth-h')) === 'Entrar' && (await text(p, '#auth-other')) === 'Crear cuenta');
+
+	// 3. Entrar: etiquetas reales, autocomplete, validación y capturas.
+	const form = await p.evaluate(() => ({
+		labels: [...document.querySelectorAll('#auth-form label')].map((l) => [l.htmlFor, l.textContent.trim()]),
+		auto: [...document.querySelectorAll('#auth-form input')].map((i) => i.autocomplete)
+	}));
+	ok('Entrar: labels reales y autocomplete email / current-password', JSON.stringify(form) === JSON.stringify({ labels: [['f-email', 'Correo'], ['f-pass', 'Contraseña']], auto: ['email', 'current-password'] }), JSON.stringify(form));
+	await page_shot_sizes(p, '/entrar', 'entrar');
+	await p.goto(BASE + '/entrar', { waitUntil: 'networkidle0' });
+	await p.type('#f-email', 'nora@ejemplo');
+	await p.keyboard.press('Enter');
+	ok('Entrar: validación del correo en el cliente', (await text(p, '.err')) === 'Correo no válido' && (await p.$eval('#f-email', (e) => e.getAttribute('aria-invalid'))) === 'true');
+	await clearType(p, '#f-email', 'nora@ejemplo.com');
+	await p.keyboard.press('Enter');
+	ok('Entrar: falta la contraseña', (await text(p, '.err')) === 'Escribe tu contraseña');
+	await ctx.close();
+
+	// 4. Crear cuenta: requisito visible, mostrar contraseña, correo ya registrado, idioma guardado.
+	({ ctx, p } = await fresh(1440, 900, 'es-ES'));
+	await p.goto(BASE + '/registro', { waitUntil: 'networkidle0' });
+	const reg = await p.evaluate(() => ({
+		labels: [...document.querySelectorAll('#auth-form label')].map((l) => l.textContent.trim()),
+		auto: [...document.querySelectorAll('#auth-form input')].map((i) => i.autocomplete),
+		hint: document.querySelector('#pw-hint')?.textContent.trim(),
+		desc: document.querySelector('#f-pass').getAttribute('aria-describedby')
+	}));
+	ok('Crear cuenta: nombre, correo y contraseña con autocomplete y requisito visible', reg.labels.join() === 'Nombre,Correo,Contraseña' && reg.auto.join() === 'name,email,new-password' && reg.hint === 'Mínimo 6 caracteres' && reg.desc === 'pw-hint', JSON.stringify(reg));
+	await p.type('#f-pass', 'abc');
+	await click(p, '#pw-toggle');
+	ok('Crear cuenta: mostrar contraseña', (await p.$eval('#f-pass', (e) => e.type)) === 'text' && (await p.$eval('#pw-toggle', (e) => e.getAttribute('aria-label'))) === 'Ocultar contraseña');
+	await click(p, '#pw-toggle');
+	ok('Crear cuenta: ocultar contraseña', (await p.$eval('#f-pass', (e) => e.type)) === 'password');
+	await p.type('#f-name', 'Ana');
+	await p.type('#f-email', 'nora@ejemplo.com');
+	await p.keyboard.press('Enter');
+	ok('Crear cuenta: contraseña corta (cliente)', (await text(p, '.err')) === 'La contraseña necesita al menos 6 caracteres');
+	await p.type('#f-pass', 'defgh');
+	await p.keyboard.press('Enter');
+	await p.waitForFunction(() => document.querySelector('.err')?.textContent.includes('Ya hay'), { timeout: 5000 }).catch(() => {});
+	ok('Crear cuenta: correo ya registrado (email_taken) traducido', (await text(p, '.err')) === 'Ya hay una cuenta con ese correo' && (await p.$eval('#f-email', (e) => e.getAttribute('aria-invalid'))) === 'true');
+	dropError((e) => e.includes('409'));
+	await page_shot_sizes(p, '/registro', 'registro');
+	// Registro en inglés: el idioma elegido pasa a los ajustes de la cuenta.
+	await p.goto(BASE + '/registro?next=/pomodoro', { waitUntil: 'networkidle0' });
+	await click(p, '.lang-sw button[lang=en]');
+	await p.type('#f-name', 'Ingrid Prueba');
+	await p.type('#f-email', `ingles${Date.now()}@ejemplo.com`);
+	await p.type('#f-pass', 'secreto1');
+	await click(p, '#auth-form button[type=submit]');
+	await p.waitForSelector('#h-pomo');
+	const st = await p.evaluate(() => fetch('/api/settings').then((r) => r.json()));
+	ok('Crear cuenta: respeta next y guarda el idioma elegido (en) en los ajustes', path(p) === '/pomodoro' && st.lang === 'en' && (await p.$eval('html', (e) => e.lang)) === 'en', `${path(p)} · ${st.lang}`);
+	await ctx.close();
+
+	// 5. Login con la demo respetando next; un next externo se ignora; con sesión, Entrar redirige.
+	({ ctx, p } = await fresh(1440, 900, 'es-ES'));
+	await p.goto(BASE + '/pomodoro', { waitUntil: 'networkidle0' });
+	await p.waitForSelector('#f-email');
+	await p.type('#f-email', 'nora@ejemplo.com');
+	await p.type('#f-pass', 'flowtime');
+	await click(p, '#auth-form button[type=submit]');
+	ok('Entrar: estado de carga en el botón', await p.evaluate(() => document.querySelector('#auth-form button[type=submit]')?.disabled ?? true));
+	await p.waitForSelector('#h-pomo', { timeout: 8000 }).catch(() => {});
+	ok('Entrar con la demo respeta next (/pomodoro)', path(p) === '/pomodoro', path(p));
+	const demoStart = await p.evaluate(() => fetch('/api/settings').then((r) => r.json()).then((s) => ({ home: '/inicio', flow: '/flowtime', pomo: '/pomodoro' })[s.start_view]));
+	await p.goto(BASE + '/entrar', { waitUntil: 'networkidle0' });
+	ok('Con sesión: /entrar redirige a la app', path(p) === demoStart, path(p));
+	await p.goto(BASE + '/registro', { waitUntil: 'networkidle0' });
+	ok('Con sesión: /registro redirige a la app', path(p) === demoStart, path(p));
+	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+	ok('Con sesión: / lleva a la Pantalla al abrir', path(p) === demoStart, path(p));
+	await p.goto(BASE + '/entrar?next=/flowtime', { waitUntil: 'networkidle0' });
+	ok('Con sesión: /entrar?next=/flowtime va a /flowtime', path(p) === '/flowtime', path(p));
+
+	// Barra lateral: Configuración justo encima de Mi cuenta (orden en el DOM y posición).
+	const side = await p.evaluate(() => {
+		const items = [...document.querySelectorAll('aside button')];
+		const set = document.querySelector('button.nav-item[title="Configuración"]');
+		const acc = document.querySelector('#account-btn');
+		const pomo = document.querySelector('button.nav-item[title="Pomodoro"]');
+		const rs = set.getBoundingClientRect();
+		const ra = acc.getBoundingClientRect();
+		const rp = pomo.getBoundingClientRect();
+		return {
+			order: items.map((b) => b.title),
+			next: items[items.indexOf(set) + 1] === acc,
+			following: !!(set.compareDocumentPosition(acc) & Node.DOCUMENT_POSITION_FOLLOWING),
+			gapToAccount: Math.round(ra.top - rs.bottom),
+			gapToPomodoro: Math.round(rs.top - rp.bottom),
+			sameLeft: Math.abs(rs.left - ra.left) < 1,
+			sameClass: set.className === pomo.className
+		};
+	});
+	ok(
+		'Barra lateral: Configuración queda justo encima de Mi cuenta (DOM y posición)',
+		side.order.join() === 'Inicio,Flowtime,Pomodoro,Configuración,Mi cuenta' && side.next && side.following && side.gapToAccount >= 0 && side.gapToAccount < 24 && side.gapToPomodoro > 100 && side.sameLeft && side.sameClass,
+		JSON.stringify(side)
+	);
+	// Indicador: se desliza dentro del grupo de arriba y se funde al cambiar de grupo.
+	const ind = () =>
+		p.evaluate(() => {
+			const [top, end] = document.querySelectorAll('.nav-ind');
+			const op = (e) => getComputedStyle(e).opacity;
+			return { topOff: top.classList.contains('off'), endOff: end.classList.contains('off'), i: top.style.getPropertyValue('--i'), fade: top.classList.contains('fade'), topOp: op(top), endOp: op(end) };
+		});
+	await click(p, 'button.nav-item[title="Configuración"]');
+	await p.waitForSelector('#h-set');
+	await sleep(400);
+	const a = await ind();
+	ok('Indicador: en Configuración se ve el del grupo de abajo y el de arriba se funde', a.topOff && !a.endOff && a.endOp === '1' && a.topOp === '0', JSON.stringify(a));
+	await shot(p, '90-configuracion-seleccionada-1440');
+	await click(p, 'button.nav-item[title="Inicio"]');
+	await p.waitForSelector('#h-home');
+	const b = await ind();
+	ok('Indicador: al volver de Configuración aparece en su sitio sin deslizarse', !b.topOff && b.endOff && b.i === '0' && b.fade, JSON.stringify(b));
+	await click(p, 'button.nav-item[title="Flowtime"]');
+	await p.waitForSelector('#h-flow');
+	const c = await ind();
+	ok('Indicador: dentro del grupo de arriba se desliza', c.i === '1' && !c.fade, JSON.stringify(c));
+	await click(p, '#account-btn');
+	await p.waitForSelector('#acct-menu');
+	ok('Mi cuenta (demo): el menú solo tiene Cerrar sesión', (await p.$$eval('#acct-menu button', (els) => els.map((e) => e.textContent.trim()).join())) === 'Cerrar sesión');
+	await shot(p, '90-menu-cuenta-1440');
+	await p.setViewport({ width: 400, height: 820, deviceScaleFactor: 1 });
+	await sleep(300);
+	const mob = await p.evaluate(() => {
+		const rs = document.querySelector('button.nav-item[title="Configuración"]').getBoundingClientRect();
+		const ra = document.querySelector('#account-btn').getBoundingClientRect();
+		return { gap: Math.round(ra.top - rs.bottom), w: document.querySelector('aside').getBoundingClientRect().width };
+	});
+	ok('400 px: Configuración sigue encima de Mi cuenta en la barra compacta', mob.w < 60 && mob.gap >= 0 && mob.gap < 24, JSON.stringify(mob));
+	await shot(p, '90-menu-cuenta-400');
+	await p.keyboard.press('Escape');
+	await click(p, 'button.nav-item[title="Configuración"]');
+	await p.waitForSelector('#h-set');
+	await sleep(400);
+	await shot(p, '90-configuracion-seleccionada-400');
+	await p.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+	await click(p, '#account-btn');
+	await p.waitForSelector('#acct-menu');
+	await click(p, '#logout');
+	await p.waitForSelector('.hero');
+	ok('Cerrar sesión (demo) lleva a /', path(p) === '/', path(p));
+
+	// next externo: se ignora y se entra en la Pantalla al abrir.
+	for (const bad of ['https://evil.example/x', '//evil.example', '/\\evil.example', '/entrar']) {
+		await p.goto(`${BASE}/entrar?next=${encodeURIComponent(bad)}`, { waitUntil: 'networkidle0' });
+		await p.waitForSelector('#f-pass');
+		if (!(await p.$eval('#f-email', (e) => e.value))) await p.type('#f-email', 'nora@ejemplo.com');
+		await p.type('#f-pass', 'flowtime');
+		await click(p, '#auth-form button[type=submit]');
+		await p.waitForFunction(() => location.pathname !== '/entrar', { timeout: 8000 }).catch(() => {});
+		const u = new URL(p.url());
+		ok(`next externo ignorado (${bad})`, u.origin === new URL(BASE).origin && u.pathname === demoStart, p.url());
+		await p.evaluate(() => fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' } }));
+	}
 	await ctx.close();
 }
 

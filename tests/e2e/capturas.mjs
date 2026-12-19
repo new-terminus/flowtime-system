@@ -41,7 +41,7 @@ await sleep(1500);
 
 const SIZES = (process.env.TAMANOS ?? '1920x1080,1366x768,400x820').split(',').map((s) => s.split('x').map(Number));
 const PREFIX = process.env.PREFIJO ?? '60';
-const VIEWS = [['inicio', '/'], ['flowtime', '/flowtime'], ['pomodoro', '/pomodoro'], ['configuracion', '/configuracion']];
+const VIEWS = [['inicio', '/inicio'], ['flowtime', '/flowtime'], ['pomodoro', '/pomodoro'], ['configuracion', '/configuracion']];
 for (const [w, h] of SIZES) {
 	await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
 	for (const [name, path] of VIEWS) {

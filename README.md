@@ -15,7 +15,7 @@ cp .env.example .env          # y cambia POSTGRES_PASSWORD
 docker compose up -d --build
 ```
 
-Abre <http://127.0.0.1:5180>. Para pararlo: `docker compose down` (con `-v` se borra también
+Abre <http://127.0.0.1:5180>: sin sesión se ve la presentación, con Entrar y Crear cuenta. Para pararlo: `docker compose down` (con `-v` se borra también
 la base de datos).
 
 ### Datos de ejemplo
@@ -75,10 +75,13 @@ flowtime-system/
     queries/              consultas SQL para sqlc
     sqlc.yaml  Dockerfile
   frontend/               SvelteKit 3 + Svelte 5 (runes) + TypeScript, PWA
-    src/routes/           Inicio, /flowtime, /pomodoro, /configuracion
+    src/routes/(public)/  presentación (/), /entrar y /registro
+    src/routes/(app)/     /inicio, /flowtime, /pomodoro, /configuracion (requieren sesión)
     src/lib/state/        estado global (cuenta, ajustes, historial) y relojes
-    src/lib/components/   barra lateral, ventana de acceso, menú, iconos
-    src/hooks.server.ts   proxy de /api al backend
+    src/lib/components/   barra lateral, menú Mi cuenta, avisos, iconos
+    src/lib/components/pub/  cabecera, idioma, formulario de acceso y vistas de muestra
+    src/lib/routes.ts     rutas, "Pantalla al abrir" y validación de `next`
+    src/hooks.server.ts   proxy de /api y redirecciones según haya sesión
     src/service-worker/   caché de la app para abrirla sin conexión
   db/migrations/          migraciones goose (SQL)
   db/seed/                datos de ejemplo (historial de la maqueta)
@@ -109,7 +112,7 @@ Go con `net/http` estándar, pgx v5, consultas generadas con sqlc y migraciones 
 | Método y ruta                 | Descripción                                                    |
 |-------------------------------|----------------------------------------------------------------|
 | `GET /health`                 | Estado del servicio y de la base                               |
-| `POST /auth/signup`           | `{name, email, password, timezone?}`: crea cuenta y sesión     |
+| `POST /auth/signup`           | `{name, email, password, timezone?, lang?}`: crea cuenta y sesión (`lang`, `es` o `en`, es el idioma elegido en la presentación; por defecto `es`) |
 | `POST /auth/login`            | `{email, password}`                                            |
 | `POST /auth/logout`           | Cierra la sesión actual                                        |
 | `GET /me` · `PATCH /me`       | Ver o cambiar `{name?, email?}`                                |
@@ -200,16 +203,46 @@ curl -b c.txt "$B/sessions/export?lang=en"
   estado en curso se guarda en `localStorage`, sobrevive a una recarga y, al terminar, la sesión
   se envía con `POST /sessions`. Si el Pomodoro llega a cero con la pestaña cerrada, las fases se
   recalculan al volver.
-- Sin sesión iniciada la app funciona igual: ajustes y pares se guardan en el navegador y las
-  sesiones terminadas quedan pendientes; al entrar o crear la cuenta se suben solas.
+- **La app requiere cuenta.** No hay modo invitado: ajustes, pares e historial viven en la
+  cuenta. Solo las sesiones terminadas que no se pudieron enviar (sin conexión) esperan en
+  `localStorage` y se suben solas al volver.
+- **Rutas y sesión:** la sesión se comprueba en el servidor (`hooks.server.ts`, con
+  `GET /api/settings` y la cookie del navegador) antes de enviar la página, así que no parpadea
+  la vista equivocada:
+  - sin sesión, `/` es la presentación y `/inicio`, `/flowtime`, `/pomodoro` y `/configuracion`
+    redirigen (302) a `/entrar?next=<ruta>`;
+  - con sesión, `/` lleva a la "Pantalla al abrir" y `/entrar` y `/registro` redirigen a `next`
+    o a esa pantalla.
+  `next` solo admite rutas internas de la app (`safeNext` en `src/lib/routes.ts`): un `next`
+  externo (`https://…`, `//…`, con barra invertida) o a una página pública se ignora. Si la
+  sesión caduca con la app abierta, se vuelve a Entrar con la vista actual como `next`. Cerrar
+  sesión la borra en el servidor y lleva a `/`.
+- **Presentación** (`src/routes/(public)/+page.svelte`): cabecera con logo, idioma, Entrar y
+  Crear cuenta; hero con una vista del sistema (ventana de la app con los dos relojes de
+  Flowtime, el gráfico semanal y el anillo de Pomodoro) hecha con las clases reales y datos de
+  muestra fijos (`components/pub/sample.ts`), sin capturas; secciones de Flowtime, Pomodoro,
+  Inicio (con el inicio de semana conmutable) y Notificaciones, una fila de detalles, CTA
+  final y pie. Entradas suaves al aparecer (`reveal.ts`, IntersectionObserver), anuladas con
+  `prefers-reduced-motion`.
+- **Entrar y Crear cuenta** son páginas propias (`components/pub/AuthPage.svelte`): labels
+  reales, `autocomplete` (`email`, `current-password`, `new-password`, `name`), mostrar u
+  ocultar la contraseña, el mínimo de 6 caracteres visible, validación en el cliente y errores
+  de la API traducidos por su código, estado de carga en el botón y enlace cruzado que conserva
+  `next`. En escritorio llevan al lado una vista de muestra; en móvil, solo el formulario.
+- **Barra lateral:** Inicio, Flowtime y Pomodoro arriba; Configuración abajo, justo encima de
+  Mi cuenta. Mi cuenta abre un menú con el nombre y el correo y una sola acción, Cerrar sesión.
+  Cada grupo tiene su indicador: dentro del de arriba se desliza; al pasar de un grupo a otro se
+  funde. En la barra compacta (móvil) el orden es el mismo.
 - La zona horaria del usuario se actualiza sola con la del navegador; el gráfico semanal usa esa
   zona.
 - **Idiomas:** español e inglés, con una i18n propia y sin librerías
   (`src/lib/i18n.svelte.ts`): un diccionario por idioma con las mismas claves (TypeScript
   comprueba que el inglés no se deja ninguna) y una rune con el idioma actual, que sale de los
-  ajustes. El cambio es inmediato, sin recargar, y actualiza `<html lang>`. Sin sesión se usa el
-  idioma del navegador si es inglés y, si no, español (o el que se haya elegido en ese
-  navegador); con sesión, el guardado en la cuenta. Los nombres Flowtime y Pomodoro no se
+  ajustes. El cambio es inmediato, sin recargar, y actualiza `<html lang>`. Sin sesión
+  (presentación, Entrar, Crear cuenta) se usa el elegido con el selector es/en, guardado en
+  `localStorage` (`flowtime.lang`) o, si no, el del navegador: español si `navigator.language`
+  empieza por "es" e inglés en el resto de casos. Al crear la cuenta ese idioma se guarda en sus
+  ajustes; con sesión manda el de la cuenta. Los nombres Flowtime y Pomodoro no se
   traducen.
 - **Gráfico de Inicio:** muestra la semana actual según "Inicio de semana" (L M X J V S D o
   D L M X J V S; en inglés M T W T F S S o S M T W T F S) y el total de esa semana. Los días que
@@ -271,15 +304,25 @@ cd frontend && npm install && npm run dev
   cd tests/e2e && npm install && DEMO=1 npm test
   ```
 
-  Recorre registro, Flowtime, Pomodoro, historial, gráfico, edición de cuenta y cierre de
-  sesión a 1100 px y a 400 px, y deja las capturas en `artifacts/capturas/`. También cambia el
+  Recorre la presentación, el registro en su página, Flowtime, Pomodoro, historial, gráfico,
+  edición de cuenta, el menú Mi cuenta (solo Cerrar sesión, sin diálogo) y el cierre de sesión
+  (vuelve a `/`) a 1100 px y a 400 px, y deja las capturas en `artifacts/capturas/`. También cambia el
   idioma a English y comprueba que no quede texto en español (ni en etiquetas accesibles) en
-  ninguna pantalla, menú ni ventana; vuelve a Español; y cambia el inicio de semana para
+  ninguna pantalla, menú ni página de acceso; vuelve a Español; y cambia el inicio de semana para
   comprobar el orden de los días, los días futuros y el total frente a la API (capturas
-  `30-…` a `43-…`). Por último recorre las cuatro pantallas, la ventana Entrar y el menú Mi
+  `30-…` a `43-…`). Por último recorre las cuatro pantallas, la página Entrar y el menú Mi
   cuenta a 1366×768, 1920×1080, 2560×1440, 1100×760 y 400×820, sin y con una sesión en curso,
   y comprueba que no haya desbordes horizontales, que la app ocupe el alto de la ventana con
   Mi cuenta abajo y que los anillos sean redondos (capturas `50-…` a `53-…`).
+  La sección de la presentación y el acceso (capturas `90-…`) comprueba que sin sesión `/` es
+  la presentación y las rutas de la app redirigen (302) a `/entrar?next=…`; el cambio de idioma
+  en la presentación y en Entrar (y que persiste); labels, `autocomplete`, validación y errores
+  traducidos (`email_taken`, `invalid_credentials`, contraseña corta); el registro en inglés,
+  que respeta `next` y guarda `lang: en`; el login con la demo respetando `next`; que con sesión
+  `/`, `/entrar` y `/registro` redirigen; que un `next` externo se ignora; que Configuración
+  queda justo encima de Mi cuenta (orden en el DOM y posición, también a 400 px) y el indicador
+  entre grupos; y deja la presentación a 1920, 1440 y 390 px, `/entrar` y `/registro` a 1440 y
+  390 px, el menú Mi cuenta y Configuración seleccionada.
   Al final comprueba que la fuente Geist se ha cargado (`document.fonts.check`), que el
   indicador de la barra lateral se desplaza, que un reloj en marcha sigue contando tras ir a
   otra vista y volver, y que con "reducir movimiento" no se usa View Transition.
@@ -311,6 +354,13 @@ cd frontend && npm install && npm run dev
 
 ## Limitaciones conocidas
 
+- Al cerrar sesión, un Flowtime o Pomodoro en curso queda guardado en el navegador (en pausa
+  de avisos mientras no haya sesión) y sigue al volver a entrar, también si entra otra cuenta
+  en el mismo navegador; las sesiones pendientes de enviar se suben a la cuenta que entre.
+- Sin conexión, la PWA abre desde `/` la pantalla al abrir de la última cuenta que entró en ese
+  navegador (el servidor no puede redirigir); si nunca hubo una, se ve la presentación.
+- La presentación se pinta en el navegador (la app es una SPA, `ssr = false`): sin JavaScript
+  no se ve.
 - Solo hay español e inglés. El manifiesto de la PWA y la descripción de `app.html` siguen en
   español (no dependen del usuario).
 - Las fechas del CSV van en ISO 8601 con la zona del usuario en los dos idiomas.
