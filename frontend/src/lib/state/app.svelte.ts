@@ -1,18 +1,24 @@
 // Estado global de la app: cuenta, ajustes, pares, historial y avisos.
-// Con sesión iniciada todo se guarda en la API; sin sesión, ajustes y pares viven en
-// localStorage y las sesiones terminadas quedan pendientes hasta que el usuario entre.
+// La app requiere cuenta: todo se guarda en la API. Solo las sesiones terminadas que no se
+// pudieron enviar (sin conexión) esperan en localStorage y se suben al volver.
 
 import { api, ApiError, type Pair, type Session, type SessionIn, type Settings, type User, type Week } from '#lib/api.ts';
 import { addDays, dayKey, parseDay, weekStartKey } from '#lib/format.ts';
-import { browserLang, errorText, i18n, toLang } from '#lib/i18n.svelte.ts';
+import { browserLang, errorText, i18n, toLang, type Lang } from '#lib/i18n.svelte.ts';
+import { signInPath, startPath } from '#lib/routes.ts';
+import { goto } from '$app/navigation';
 import { toasts, type ToastOptions } from './toasts.svelte.ts';
 
-const LOCAL_KEY = 'flowtime.local';
 const PENDING_KEY = 'flowtime.pending';
+/** Idioma elegido sin sesión (presentación, Entrar, Crear cuenta) o el último de la cuenta. */
+const LANG_KEY = 'flowtime.lang';
+/** "Pantalla al abrir" de la última cuenta que entró en este navegador; se borra al salir. Sirve
+ *  para abrir la app sin conexión desde / (la PWA), donde el servidor no puede redirigir. */
+const START_KEY = 'flowtime.start';
 const HISTORY_LIMIT = 50;
 
 export const DEFAULT_SETTINGS: Settings = {
-	lang: browserLang(),
+	lang: guestLang(),
 	start_view: 'home',
 	week_start: 'mon',
 	h12: false,
@@ -38,6 +44,33 @@ const DEFAULT_PAIRS: Pair[] = [
 	{ id: 2, work_min: 50, rest_min: 10, position: 1, is_selected: false },
 	{ id: 3, work_min: 25, rest_min: 5, position: 2, is_selected: false }
 ];
+
+/** Idioma sin sesión: el elegido en este navegador o, si no, el del navegador. */
+export function guestLang(): Lang {
+	try {
+		return toLang(localStorage.getItem(LANG_KEY), browserLang());
+	} catch {
+		return browserLang();
+	}
+}
+
+/** Pantalla al abrir recordada de la última cuenta (para abrir sin conexión), o null. */
+export function rememberedStart(): string | null {
+	try {
+		return localStorage.getItem(START_KEY);
+	} catch {
+		return null;
+	}
+}
+
+function store(key: string, value: string | null) {
+	try {
+		if (value === null) localStorage.removeItem(key);
+		else localStorage.setItem(key, value);
+	} catch {
+		/* almacenamiento bloqueado: se ignora */
+	}
+}
 
 export function browserTimezone(): string {
 	try {
@@ -78,7 +111,7 @@ const toView = (m: SessionIn['mode']): HistoryRow['mode'] => (m === 'flowtime' ?
 class App {
 	ready = $state(false);
 	user = $state<User | null>(null);
-	/** Último correo usado, para rellenar el formulario de acceso tras cerrar sesión. */
+	/** Último correo usado, para rellenar Entrar tras cerrar sesión. */
 	lastEmail = $state('');
 	settings = $state<Settings>({ ...DEFAULT_SETTINGS });
 	pairs = $state<Pair[]>(DEFAULT_PAIRS.map((p) => ({ ...p })));
@@ -114,7 +147,8 @@ class App {
 
 	/**
 	 * Semana actual según el inicio de semana: 7 días con el trabajo de cada uno en milisegundos.
-	 * Con sesión los datos vienen de la API; sin sesión (o mientras llegan) se calcula aquí.
+	 * Los datos vienen de la API; mientras llegan (o sin conexión) los días salen vacíos, más
+	 * las sesiones pendientes de enviar.
 	 */
 	weekDays = $derived.by(() => {
 		// Marca de día local a partir del reloj compartido, para que el gráfico cambie a medianoche.
@@ -148,32 +182,36 @@ class App {
 
 	// ---------- Arranque ----------
 
-	async init() {
+	/**
+	 * Arranque de la app (al montar las vistas con sesión). Si ya se cargó la cuenta al entrar o
+	 * al registrarse, no hace nada. Devuelve false si no hay sesión: quien llama redirige a
+	 * Entrar. Sin conexión con el servidor la app sigue abierta con los valores por defecto.
+	 */
+	async init(): Promise<boolean> {
 		this.pending = readJSON<SessionIn[]>(PENDING_KEY, []);
-		this.#loadLocal();
+		if (this.user) {
+			this.ready = true;
+			return true;
+		}
 		try {
 			this.user = await api.me();
 			await this.#loadAccount();
 		} catch (e) {
-			if (!(e instanceof ApiError && e.status === 401)) console.warn(e);
 			this.user = null;
+			if (e instanceof ApiError && e.status === 401) {
+				store(START_KEY, null);
+				return false;
+			}
+			console.warn(e);
 		}
 		this.ready = true;
+		return true;
 	}
 
-	#loadLocal() {
-		const local = readJSON<{ settings?: Partial<Settings>; pairs?: Pair[] }>(LOCAL_KEY, {});
-		this.settings = {
-			...DEFAULT_SETTINGS,
-			...local.settings,
-			lang: toLang(local.settings?.lang, browserLang()),
-			timezone: browserTimezone()
-		};
-		this.pairs = local.pairs?.length ? local.pairs : DEFAULT_PAIRS.map((p) => ({ ...p }));
-	}
-
-	#saveLocal() {
-		if (!this.user) writeJSON(LOCAL_KEY, { settings: this.settings, pairs: this.pairs });
+	/** Idioma sin sesión (selector de la presentación, Entrar y Crear cuenta). */
+	setGuestLang(lang: Lang) {
+		this.settings = { ...this.settings, lang };
+		store(LANG_KEY, lang);
 	}
 
 	#savePending() {
@@ -185,6 +223,7 @@ class App {
 		this.settings = settings;
 		this.pairs = pairs;
 		this.lastEmail = this.user?.email ?? '';
+		this.#remember();
 		// Mantiene la zona horaria del usuario al día con la del navegador.
 		const tz = browserTimezone();
 		if (settings.timezone !== tz) {
@@ -221,7 +260,13 @@ class App {
 		if (this.user && this.history.length < this.total) await this.refreshHistory(500);
 	}
 
-	/** Sube las sesiones terminadas sin conexión o sin cuenta. */
+	/** Recuerda idioma y pantalla al abrir de la cuenta en este navegador. */
+	#remember() {
+		store(LANG_KEY, this.settings.lang);
+		store(START_KEY, startPath(this.settings.start_view));
+	}
+
+	/** Sube las sesiones terminadas que no se pudieron enviar (sin conexión). */
 	async #flushPending() {
 		if (!this.user || !this.pending.length) return;
 		const left: SessionIn[] = [];
@@ -241,21 +286,28 @@ class App {
 	}
 
 	#handle(e: unknown) {
-		if (e instanceof ApiError && e.status === 401 && this.user) {
-			this.#signedOut();
-			this.toast(() => i18n.t.errors.session_expired, { kind: 'error', key: 'error' });
-			return;
-		}
+		if (e instanceof ApiError && e.status === 401 && this.user) return this.#expired();
 		this.toastError(e);
+	}
+
+	/** La sesión caducó en el servidor: se sale y se vuelve a Entrar, de vuelta a esta vista. */
+	#expired() {
+		this.#signedOut();
+		this.toast(() => i18n.t.errors.session_expired, { kind: 'error', key: 'error' });
+		goto(signInPath(location.pathname + location.search), { replaceState: true });
 	}
 
 	#signedOut() {
 		this.lastEmail = this.user?.email ?? this.lastEmail;
 		this.user = null;
+		this.ready = false;
 		this.history = [];
 		this.total = 0;
 		this.week = null;
-		this.#loadLocal();
+		this.pairs = DEFAULT_PAIRS.map((p) => ({ ...p }));
+		// El idioma se mantiene: la presentación sigue en el de la cuenta que acaba de salir.
+		this.settings = { ...DEFAULT_SETTINGS, lang: this.settings.lang, timezone: browserTimezone() };
+		store(START_KEY, null);
 	}
 
 	// ---------- Cuenta ----------
@@ -265,8 +317,9 @@ class App {
 		await this.#loadAccount();
 	}
 
+	/** Crea la cuenta con el idioma elegido en la presentación. */
 	async signup(name: string, email: string, password: string) {
-		this.user = await api.signup({ name, email, password, timezone: browserTimezone() });
+		this.user = await api.signup({ name, email, password, timezone: browserTimezone(), lang: this.settings.lang });
 		await this.#loadAccount();
 	}
 
@@ -300,7 +353,8 @@ class App {
 	updateSettings(patch: Partial<Settings>) {
 		const prev = this.settings;
 		this.settings = { ...prev, ...patch };
-		if (!this.user) return Promise.resolve(this.#saveLocal());
+		if (patch.lang || patch.start_view) this.#remember();
+		if (!this.user) return Promise.resolve();
 		const seq = ++this.#settingsSeq;
 		const run = async () => {
 			try {
@@ -321,11 +375,8 @@ class App {
 
 	// ---------- Pares ----------
 
-	async #pairs(remote: () => Promise<Pair[]>, local: (ps: Pair[]) => Pair[]) {
-		if (!this.user) {
-			this.pairs = local(this.pairs.map((p) => ({ ...p })));
-			return this.#saveLocal();
-		}
+	async #pairs(remote: () => Promise<Pair[]>) {
+		if (!this.user) return;
 		try {
 			this.pairs = await remote();
 		} catch (e) {
@@ -337,40 +388,23 @@ class App {
 		if (this.selected?.id === id) return;
 		// Cambio inmediato en pantalla; la API confirma después.
 		this.pairs = this.pairs.map((p) => ({ ...p, is_selected: p.id === id }));
-		return this.#pairs(
-			() => api.updatePair(id, { is_selected: true }),
-			(ps) => ps
-		);
+		return this.#pairs(() => api.updatePair(id, { is_selected: true }));
 	}
 
 	addPair(work_min: number, rest_min: number) {
-		return this.#pairs(
-			() => api.createPair({ work_min, rest_min }),
-			(ps) => [
-				...ps.map((p) => ({ ...p, is_selected: false })),
-				{ id: Date.now(), work_min, rest_min, position: ps.length, is_selected: true }
-			]
-		);
+		return this.#pairs(() => api.createPair({ work_min, rest_min }));
 	}
 
 	deletePair(id: number) {
 		if (this.pairs.length < 2) return;
-		return this.#pairs(
-			() => api.deletePair(id),
-			(ps) => {
-				const i = ps.findIndex((p) => p.id === id);
-				const wasSel = ps[i]?.is_selected;
-				ps.splice(i, 1);
-				if (wasSel) ps[Math.max(0, i - 1)].is_selected = true;
-				return ps;
-			}
-		);
+		return this.#pairs(() => api.deletePair(id));
 	}
 
 	// ---------- Sesiones ----------
 
 	/** Guarda una sesión terminada. Devuelve true si quedó en el servidor. */
 	async saveSession(s: SessionIn): Promise<boolean> {
+		let expired = false;
 		if (this.user) {
 			try {
 				await api.createSession(s);
@@ -381,11 +415,13 @@ class App {
 					this.toastError(e);
 					return false;
 				}
-				if (e instanceof ApiError && e.status === 401) this.#signedOut();
+				expired = e instanceof ApiError && e.status === 401;
 			}
 		}
+		// Sin conexión (o con la sesión caducada) queda pendiente y se sube al volver a entrar.
 		this.pending = [...this.pending, s];
 		this.#savePending();
+		if (expired) this.#expired();
 		return false;
 	}
 
@@ -405,5 +441,6 @@ class App {
 
 export const app = new App();
 
-// El idioma de la interfaz es el de los ajustes (de la cuenta o, sin sesión, del navegador).
+// El idioma de la interfaz es el de los ajustes (de la cuenta o, sin sesión, el elegido en este
+// navegador o el del navegador).
 i18n.use(() => app.settings.lang);

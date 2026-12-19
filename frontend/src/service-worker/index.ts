@@ -7,14 +7,17 @@ import { immutable, assets } from '$app/manifest';
 import { version } from '$app/env';
 
 const CACHE = `flowtime-${version}`;
-const SHELL = '/';
+/** Copia de la página base (la app es una SPA: todas las rutas sirven el mismo armazón). No se
+ *  descarga al instalar porque / y las vistas de la app redirigen según haya sesión: se guarda
+ *  la última página que llegó bien al navegar. */
+const SHELL = '/__shell';
 const ASSETS = [...immutable, ...assets].map((f) => f.path);
 
 self.addEventListener('install', (event) => {
 	event.waitUntil(
 		caches
 			.open(CACHE)
-			.then((cache) => cache.addAll([...ASSETS, SHELL]))
+			.then((cache) => cache.addAll(ASSETS))
 			.then(() => self.skipWaiting())
 	);
 });
@@ -39,10 +42,19 @@ self.addEventListener('fetch', (event) => {
 		event.respondWith(caches.match(req).then((r) => r ?? fetch(req)));
 		return;
 	}
-	// Páginas: primero la red; sin conexión, la página base de la app (es una SPA).
+	// Páginas: primero la red (el servidor decide presentación o app según la sesión); sin
+	// conexión, la última página base guardada.
 	if (req.mode === 'navigate') {
 		event.respondWith(
-			fetch(req).catch(async () => (await caches.match(SHELL)) ?? Response.error())
+			fetch(req)
+				.then((res) => {
+					if (res.ok && res.type === 'basic' && !res.redirected) {
+						const copy = res.clone();
+						event.waitUntil(caches.open(CACHE).then((c) => c.put(SHELL, copy)));
+					}
+					return res;
+				})
+				.catch(async () => (await caches.match(SHELL)) ?? Response.error())
 		);
 	}
 });

@@ -2,7 +2,6 @@
 	import { tick } from 'svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { app } from '#lib/state/app.svelte.ts';
-	import { ui } from '#lib/state/ui.svelte.ts';
 	import { okEmail } from '#lib/format.ts';
 	import { ApiError, TONES, type Settings, type Tone } from '#lib/api.ts';
 	import { errorText, i18n, LANG_NAMES, LANGS, type Lang } from '#lib/i18n.svelte.ts';
@@ -142,7 +141,7 @@
 			a.download = t.csvFile;
 			a.click();
 		} else {
-			// Sin cuenta (o con sesiones pendientes): se exporta lo que hay en este dispositivo.
+			// Con sesiones pendientes de enviar (sin conexión): se exporta lo que hay en este dispositivo.
 			const lines = [
 				t.csvHeader,
 				...[...app.rows].reverse().map((r) => [r.mode === 'flow' ? 'Flowtime' : 'Pomodoro', new Date(r.start).toISOString(), String(Math.round(r.work / 60000))])
@@ -236,11 +235,6 @@
 						</form>
 					{/if}
 					{#if err}<p class="err pad" role="alert">{errorText(err)}</p>{/if}
-				</div>
-			{:else}
-				<div class="row">
-					<span class="row-l"><Icon name="user" />{t.noSession}</span>
-					<button type="button" class="btn primary" onclick={() => (ui.auth = true)}>{t.logIn}</button>
 				</div>
 			{/if}
 		</section>

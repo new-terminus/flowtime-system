@@ -205,8 +205,13 @@ class Notify {
 	#queue: TimerEvent[] = [];
 
 	/** Se llama una vez al montar la app. */
+	#started = false;
+
+	/** Se llama al montar la app; tras cerrar sesión y volver a entrar no repite los oyentes. */
 	init() {
 		this.refreshPermission();
+		if (this.#started) return;
+		this.#started = true;
 		try {
 			this.#fired = JSON.parse(localStorage.getItem(FIRED_KEY) ?? '[]');
 		} catch {

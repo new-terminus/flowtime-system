@@ -98,7 +98,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 }
 
 export const api = {
-	signup: (b: { name: string; email: string; password: string; timezone: string }) =>
+	signup: (b: { name: string; email: string; password: string; timezone: string; lang: Settings['lang'] }) =>
 		request<User>('POST', '/auth/signup', b),
 	login: (b: { email: string; password: string }) => request<User>('POST', '/auth/login', b),
 	logout: () => request<void>('POST', '/auth/logout'),

@@ -1,5 +1,7 @@
 <script lang="ts">
+	// Menú de Mi cuenta: quién ha entrado y Cerrar sesión (la única acción).
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import Icon from './Icon.svelte';
 	import { app } from '#lib/state/app.svelte.ts';
 	import { ui } from '#lib/state/ui.svelte.ts';
@@ -28,11 +30,12 @@
 		};
 	});
 
+	// Cierra la sesión en el servidor y vuelve a la presentación.
 	async function logout() {
 		ui.menu = false;
 		await app.logout();
+		await goto('/', { replaceState: true });
 		app.toast(() => i18n.t.loggedOut);
-		document.getElementById('account-btn')?.focus();
 	}
 </script>
 

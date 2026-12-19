@@ -16,13 +16,52 @@ const es = {
 	logout: 'Cerrar sesión',
 	loggedOut: 'Sesión cerrada',
 	close: 'Cerrar',
-	access: 'Acceso',
 	signIn: 'Entrar',
 	signUp: 'Crear cuenta',
 	name: 'Nombre',
 	email: 'Correo',
 	password: 'Contraseña',
 	hello: (name: string) => `Hola, ${name}`,
+
+	// Presentación (sin sesión)
+	backHome: 'Flowtime: volver a la presentación',
+	heroTitle: 'Trabaja a tu ritmo. Descansa a tiempo.',
+	heroSub:
+		'Flowtime cuenta tu trabajo y tu descanso en paralelo; Pomodoro, por ciclos. Con tu semana a la vista y un aviso cuando toca parar.',
+	previewLabel: 'Vista de Flowtime con datos de muestra',
+	featuresLabel: 'Qué incluye',
+	fFlowText:
+		'Dos relojes que cuentan desde cero, trabajo y descanso en paralelo. Cambias de fase cuando tú decides, guiado por pares como 90/30 o 50/10.',
+	fPomoText: 'Cuenta atrás por ciclos de foco y descanso. Ajusta las duraciones y el número de ciclos, y encadena las fases si quieres.',
+	fHomeText: 'Tu semana de un vistazo: el total y el trabajo de cada día. Empieza en lunes o en domingo, como prefieras.',
+	fNotifyTitle: 'Notificaciones y sonidos',
+	fNotifyText: 'Avisos en la app y del sistema al terminar cada fase, y 12 tonos sintetizados para elegir el tuyo.',
+	details: 'Detalles',
+	trLang: 'Español e inglés',
+	trLangText: 'Cambia de idioma al instante, sin recargar.',
+	trPwa: 'Se instala como app',
+	trPwaText: 'Es una PWA: se abre desde el escritorio o el móvil, también sin conexión.',
+	trOwn: 'Tus datos, en tu servidor',
+	trOwnText: 'Se ejecuta en tu propio servidor con Docker, sin servicios de terceros.',
+	trExport: 'Historial exportable',
+	trExportText: 'Descarga tus sesiones en CSV cuando quieras.',
+	finalTitle: 'Empieza tu primera sesión',
+	finalText: 'Crear la cuenta lleva unos segundos.',
+	footer: 'Temporizador Flowtime y Pomodoro',
+
+	// Entrar y Crear cuenta
+	signInSub: 'Vuelve a tus relojes y a tu semana.',
+	signUpSub: 'Tus sesiones y tus ajustes, guardados en tu cuenta.',
+	noAccount: '¿No tienes cuenta?',
+	haveAccount: '¿Ya tienes cuenta?',
+	showPassword: 'Mostrar contraseña',
+	hidePassword: 'Ocultar contraseña',
+	passwordHint: 'Mínimo 6 caracteres',
+	namePh: 'Tu nombre',
+	emailPh: 'tu@correo.com',
+	signingIn: 'Entrando…',
+	signingUp: 'Creando la cuenta…',
+	authAside: 'Tu trabajo y tu descanso, de un vistazo.',
 
 	// Fases y modos
 	work: 'Trabajo',
@@ -97,8 +136,6 @@ const es = {
 	currentPh: 'Actual',
 	newPh: 'Nueva',
 	save: 'Guardar',
-	noSession: 'Sin sesión',
-	logIn: 'Iniciar sesión',
 	general: 'General',
 	language: 'Idioma',
 	languageSet: (l: string) => `Idioma: ${l}`,
@@ -195,6 +232,7 @@ const es = {
 		generic: 'Algo salió mal',
 		network: 'Sin conexión con el servidor',
 		name_required: 'Escribe tu nombre',
+		password_required: 'Escribe tu contraseña',
 		name_too_long: 'El nombre es demasiado largo',
 		invalid_email: 'Correo no válido',
 		password_too_short: 'La contraseña necesita al menos 6 caracteres',
@@ -249,13 +287,50 @@ const en: Dict = {
 	logout: 'Sign out',
 	loggedOut: 'Signed out',
 	close: 'Close',
-	access: 'Access',
 	signIn: 'Sign in',
 	signUp: 'Create account',
 	name: 'Name',
 	email: 'Email',
 	password: 'Password',
 	hello: (name) => `Hi, ${name}`,
+
+	backHome: 'Flowtime: back to the overview',
+	heroTitle: 'Work at your pace. Rest on time.',
+	heroSub:
+		'Flowtime tracks your work and your breaks side by side; Pomodoro runs in cycles. Your week at a glance, and a nudge when it’s time to stop.',
+	previewLabel: 'Flowtime overview with sample data',
+	featuresLabel: 'What’s included',
+	fFlowText:
+		'Two clocks counting up from zero, work and break side by side. You switch phase when you decide, guided by pairs like 90/30 or 50/10.',
+	fPomoText: 'A countdown in cycles of focus and break. Adjust the durations and the number of cycles, and chain the phases if you like.',
+	fHomeText: 'Your week at a glance: the total and each day’s work. It starts on Monday or Sunday, as you prefer.',
+	fNotifyTitle: 'Notifications and sounds',
+	fNotifyText: 'In-app and system alerts when each phase ends, and 12 synthesized tones to pick your own.',
+	details: 'Details',
+	trLang: 'English and Spanish',
+	trLangText: 'Switch languages instantly, without reloading.',
+	trPwa: 'Installs as an app',
+	trPwaText: 'It’s a PWA: open it from your desktop or phone, offline too.',
+	trOwn: 'Your data, on your server',
+	trOwnText: 'Runs on your own server with Docker, with no third-party services.',
+	trExport: 'Exportable history',
+	trExportText: 'Download your sessions as CSV whenever you want.',
+	finalTitle: 'Start your first session',
+	finalText: 'Creating an account takes a few seconds.',
+	footer: 'Flowtime and Pomodoro timer',
+
+	signInSub: 'Get back to your timers and your week.',
+	signUpSub: 'Your sessions and settings, kept in your account.',
+	noAccount: 'Don’t have an account?',
+	haveAccount: 'Already have an account?',
+	showPassword: 'Show password',
+	hidePassword: 'Hide password',
+	passwordHint: 'At least 6 characters',
+	namePh: 'Your name',
+	emailPh: 'you@email.com',
+	signingIn: 'Signing in…',
+	signingUp: 'Creating your account…',
+	authAside: 'Your work and your breaks, at a glance.',
 
 	work: 'Work',
 	rest: 'Break',
@@ -324,8 +399,6 @@ const en: Dict = {
 	currentPh: 'Current',
 	newPh: 'New',
 	save: 'Save',
-	noSession: 'Not signed in',
-	logIn: 'Sign in',
 	general: 'General',
 	language: 'Language',
 	languageSet: (l) => `Language: ${l}`,
@@ -419,6 +492,7 @@ const en: Dict = {
 		generic: 'Something went wrong',
 		network: 'Cannot reach the server',
 		name_required: 'Enter your name',
+		password_required: 'Enter your password',
 		name_too_long: 'The name is too long',
 		invalid_email: 'Invalid email',
 		password_too_short: 'The password needs at least 6 characters',
@@ -466,12 +540,12 @@ const DICTS: Record<Lang, Dict> = { es, en };
 /** Nombre de cada idioma en su propio idioma, para el selector. */
 export const LANG_NAMES: Record<Lang, string> = { es: 'Español', en: 'English' };
 
-/** Idioma del navegador: inglés si lo pide, español en cualquier otro caso. */
+/** Idioma del navegador: español si lo pide (es, es-ES, es-419…), inglés en cualquier otro caso. */
 export function browserLang(): Lang {
 	try {
-		return navigator.language?.toLowerCase().startsWith('en') ? 'en' : 'es';
+		return navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en';
 	} catch {
-		return 'es';
+		return 'en';
 	}
 }
 
