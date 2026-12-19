@@ -39,7 +39,7 @@ Una fila por usuario, creada al registrarse.
 | Columna         | Tipo      | Por defecto | Valores                       |
 |-----------------|-----------|-------------|-------------------------------|
 | `user_id`       | `bigint`  |             | Clave primaria, → `users.id`  |
-| `lang`          | `text`    | `es`        | `es`, `en`, `pt`, `ca`        |
+| `lang`          | `text`    | `es`        | `es`, `en`                    |
 | `start_view`    | `text`    | `home`      | `home`, `flow`, `pomo`        |
 | `week_start`    | `text`    | `mon`       | `mon`, `sun`                  |
 | `h12`           | `boolean` | `false`     | Formato de 12 h               |
@@ -81,5 +81,13 @@ Historial de sesiones terminadas.
 | `rest_seconds`     | `integer`     | `>= 0`                             |
 | `cycles_completed` | `integer`     | Fases de trabajo terminadas (Pomodoro) |
 
-Índice `(user_id, started_at DESC)` para el historial y el gráfico semanal. El gráfico agrupa
-por el día de `started_at` en la zona horaria de `settings.timezone`.
+Índice `(user_id, started_at DESC)` para el historial y el gráfico semanal. El gráfico muestra
+la semana actual: empieza en lunes o en domingo según `settings.week_start` y agrupa por el día
+de `started_at` en la zona horaria de `settings.timezone`.
+
+## Migraciones
+
+| Versión | Archivo                       | Qué hace                                                  |
+|---------|-------------------------------|-----------------------------------------------------------|
+| 1       | `00001_esquema_inicial.sql`   | Tablas, índices y restricciones                           |
+| 2       | `00002_idiomas_es_en.sql`     | Pasa a `es` los idiomas `pt` y `ca` y limita `settings.lang` a `es` o `en` (CHECK `settings_lang_check`) |

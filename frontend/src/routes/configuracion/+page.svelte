@@ -4,14 +4,17 @@
 	import { app } from '#lib/state/app.svelte.ts';
 	import { ui } from '#lib/state/ui.svelte.ts';
 	import { okEmail } from '#lib/format.ts';
-	import type { Settings } from '#lib/api.ts';
+	import { ApiError, type Settings } from '#lib/api.ts';
+	import { errorText, i18n, LANG_NAMES, LANGS, type Lang } from '#lib/i18n.svelte.ts';
 
-	const LANGS = { es: 'Español', en: 'English', pt: 'Português', ca: 'Català' } as const;
-	const VIEWS = { home: 'Inicio', flow: 'Flowtime', pomo: 'Pomodoro' } as const;
+	const t = $derived(i18n.t);
+
+	const VIEWS = $derived({ home: t.home, flow: 'Flowtime', pomo: 'Pomodoro' });
 
 	let name = $state('');
 	let email = $state('');
-	let err = $state('');
+	/** Error mostrado; se traduce al pintarlo para seguir el idioma actual. */
+	let err = $state<unknown>(null);
 	let bad = $state<'name' | 'email' | 'cur' | 'new' | null>(null);
 	let pwOpen = $state(false);
 	let cur = $state('');
@@ -34,14 +37,14 @@
 	const dirtyEmail = $derived(!!app.user && email.trim() !== app.user.email);
 	const n = $derived(app.count);
 
-	function fail(msg: string, field: NonNullable<typeof bad>) {
-		err = msg;
+	function fail(code: unknown, field: NonNullable<typeof bad>) {
+		err = typeof code === 'string' ? { code } : code;
 		bad = field;
 		({ name: nameEl, email: emailEl, cur: curEl, new: nextEl })[field]?.focus();
 	}
 
 	function clearErr() {
-		err = '';
+		err = null;
 		bad = null;
 	}
 
@@ -51,15 +54,15 @@
 		if (!app.user) return;
 		const v = (k === 'name' ? name : email).trim();
 		if (v === app.user[k]) return;
-		if (k === 'name' && !v) return fail('Escribe tu nombre', 'name');
-		if (k === 'email' && !okEmail(v)) return fail('Correo no válido', 'email');
+		if (k === 'name' && !v) return fail('name_required', 'name');
+		if (k === 'email' && !okEmail(v)) return fail('invalid_email', 'email');
 		try {
 			await app.updateMe({ [k]: v });
 		} catch (e) {
-			return fail(e instanceof Error ? e.message : 'Algo salió mal', k);
+			return fail(e, k);
 		}
 		(k === 'name' ? nameEl : emailEl)?.blur();
-		app.toast(k === 'name' ? 'Nombre actualizado' : 'Correo actualizado');
+		app.toast(k === 'name' ? i18n.t.nameUpdated : i18n.t.emailUpdated);
 	}
 
 	function escField(e: KeyboardEvent, k: 'name' | 'email') {
@@ -80,15 +83,15 @@
 	async function savePw(e: SubmitEvent) {
 		e.preventDefault();
 		clearErr();
-		if (!cur) return fail('Escribe tu contraseña actual', 'cur');
-		if (next.length < 6) return fail('La nueva contraseña necesita al menos 6 caracteres', 'new');
+		if (!cur) return fail('current_password_required', 'cur');
+		if (next.length < 6) return fail('new_password_too_short', 'new');
 		try {
 			await app.changePassword(cur, next);
 		} catch (e) {
-			return fail(e instanceof Error ? e.message : 'Algo salió mal', 'cur');
+			return fail(e, e instanceof ApiError && e.code === 'new_password_too_short' ? 'new' : 'cur');
 		}
 		await setPw(false);
-		app.toast('Contraseña actualizada');
+		app.toast(i18n.t.passwordUpdated);
 	}
 
 	function set<K extends keyof Settings>(k: K, v: Settings[K]) {
@@ -97,24 +100,24 @@
 
 	function exportCsv() {
 		if (app.user && !app.pending.length) {
-			// El servidor genera el CSV con todo el historial.
+			// El servidor genera el CSV con todo el historial, en el idioma actual.
 			const a = document.createElement('a');
-			a.href = '/api/sessions/export';
-			a.download = 'flowtime-historial.csv';
+			a.href = `/api/sessions/export?lang=${i18n.lang}`;
+			a.download = t.csvFile;
 			a.click();
 		} else {
 			// Sin cuenta (o con sesiones pendientes): se exporta lo que hay en este dispositivo.
 			const lines = [
-				['modo', 'inicio', 'trabajo_min'],
+				t.csvHeader,
 				...[...app.rows].reverse().map((r) => [r.mode === 'flow' ? 'Flowtime' : 'Pomodoro', new Date(r.start).toISOString(), String(Math.round(r.work / 60000))])
 			];
 			const a = document.createElement('a');
 			a.href = URL.createObjectURL(new Blob([lines.map((l) => l.join(',')).join('\n')], { type: 'text/csv' }));
-			a.download = 'flowtime-historial.csv';
+			a.download = t.csvFile;
 			a.click();
 			setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 		}
-		app.toast(`Historial exportado: ${n} ${n === 1 ? 'sesión' : 'sesiones'}`);
+		app.toast(t.exported(n));
 	}
 
 	// Borrar pide confirmación: el primer clic arma el botón durante 4 s.
@@ -127,19 +130,19 @@
 		clearTimeout(armTimer);
 		armed = false;
 		await app.clearHistory();
-		app.toast('Historial borrado');
+		app.toast(i18n.t.cleared);
 	}
 </script>
 
 <section class="view" aria-labelledby="h-set">
-	<header class="top"><h1 id="h-set" tabindex="-1">Configuración</h1></header>
+	<header class="top"><h1 id="h-set" tabindex="-1">{t.settings}</h1></header>
 	<div class="cfg">
 		<section class="card" aria-labelledby="c-h">
-			<h2 id="c-h">Cuenta</h2>
+			<h2 id="c-h">{t.account}</h2>
 			{#if app.user}
 				<div>
 					<form class="row" novalidate onsubmit={(e) => saveField(e, 'name')}>
-						<label class="row-l" for="s-name"><Icon name="user" />Nombre</label>
+						<label class="row-l" for="s-name"><Icon name="user" />{t.name}</label>
 						<span class="inline">
 							<input
 								class={['in', bad === 'name' && 'bad']}
@@ -151,12 +154,12 @@
 								onkeydown={(e) => escField(e, 'name')}
 							/>
 							{#if dirtyName}
-								<button type="submit" class="ib ok-sm" aria-label="Guardar nombre" title="Guardar nombre"><Icon name="check" /></button>
+								<button type="submit" class="ib ok-sm" aria-label={t.saveName} title={t.saveName}><Icon name="check" /></button>
 							{/if}
 						</span>
 					</form>
 					<form class="row" novalidate onsubmit={(e) => saveField(e, 'email')}>
-						<label class="row-l" for="s-email"><Icon name="mail" />Correo</label>
+						<label class="row-l" for="s-email"><Icon name="mail" />{t.email}</label>
 						<span class="inline">
 							<input
 								class={['in', bad === 'email' && 'bad']}
@@ -169,63 +172,63 @@
 								onkeydown={(e) => escField(e, 'email')}
 							/>
 							{#if dirtyEmail}
-								<button type="submit" class="ib ok-sm" aria-label="Guardar correo" title="Guardar correo"><Icon name="check" /></button>
+								<button type="submit" class="ib ok-sm" aria-label={t.saveEmail} title={t.saveEmail}><Icon name="check" /></button>
 							{/if}
 						</span>
 					</form>
 					<div class="row">
-						<span class="row-l"><Icon name="lock" />Contraseña</span>
+						<span class="row-l"><Icon name="lock" />{t.password}</span>
 						{#if !pwOpen}
-							<button type="button" class="btn" aria-expanded="false" aria-controls="pw-form" bind:this={pwToggle} onclick={() => setPw(true)}>Cambiar</button>
+							<button type="button" class="btn" aria-expanded="false" aria-controls="pw-form" bind:this={pwToggle} onclick={() => setPw(true)}>{t.change}</button>
 						{/if}
 					</div>
 					{#if pwOpen}
 						<form class="pw" id="pw-form" novalidate onsubmit={savePw}>
 							<label class={['field', bad === 'cur' && 'bad']}>
-								<Icon name="lock" /><span class="sr">Contraseña actual</span>
-								<input type="password" placeholder="Actual" autocomplete="current-password" bind:this={curEl} bind:value={cur} oninput={clearErr} />
+								<Icon name="lock" /><span class="sr">{t.currentPassword}</span>
+								<input type="password" placeholder={t.currentPh} autocomplete="current-password" bind:this={curEl} bind:value={cur} oninput={clearErr} />
 							</label>
 							<label class={['field', bad === 'new' && 'bad']}>
-								<Icon name="lock" /><span class="sr">Contraseña nueva</span>
-								<input type="password" placeholder="Nueva" autocomplete="new-password" bind:this={nextEl} bind:value={next} oninput={clearErr} />
+								<Icon name="lock" /><span class="sr">{t.newPassword}</span>
+								<input type="password" placeholder={t.newPh} autocomplete="new-password" bind:this={nextEl} bind:value={next} oninput={clearErr} />
 							</label>
 							<div class="row-actions end">
-								<button type="button" class="btn ghost" onclick={() => setPw(false)}>Cancelar</button>
-								<button type="submit" class="btn primary">Guardar</button>
+								<button type="button" class="btn ghost" onclick={() => setPw(false)}>{t.cancel}</button>
+								<button type="submit" class="btn primary">{t.save}</button>
 							</div>
 						</form>
 					{/if}
-					{#if err}<p class="err pad" role="alert">{err}</p>{/if}
+					{#if err}<p class="err pad" role="alert">{errorText(err)}</p>{/if}
 				</div>
 			{:else}
 				<div class="row">
-					<span class="row-l"><Icon name="user" />Sin sesión</span>
-					<button type="button" class="btn primary" onclick={() => (ui.auth = true)}>Iniciar sesión</button>
+					<span class="row-l"><Icon name="user" />{t.noSession}</span>
+					<button type="button" class="btn primary" onclick={() => (ui.auth = true)}>{t.logIn}</button>
 				</div>
 			{/if}
 		</section>
 
 		<section class="card" aria-labelledby="g-h">
-			<h2 id="g-h">General</h2>
+			<h2 id="g-h">{t.general}</h2>
 			<div class="row">
-				<label class="row-l" for="pref-lang"><Icon name="globe" />Idioma</label>
+				<label class="row-l" for="pref-lang"><Icon name="globe" />{t.language}</label>
 				<span class="sel">
 					<select
 						id="pref-lang"
 						value={app.settings.lang}
 						onchange={(e) => {
-							const v = e.currentTarget.value as Settings['lang'];
+							const v = e.currentTarget.value as Lang;
 							set('lang', v);
-							app.toast(`Idioma: ${LANGS[v]}`);
+							app.toast(i18n.t.languageSet(LANG_NAMES[v]));
 						}}
 					>
-						{#each Object.entries(LANGS) as [v, label] (v)}<option value={v}>{label}</option>{/each}
+						{#each LANGS as v (v)}<option value={v} lang={v}>{LANG_NAMES[v]}</option>{/each}
 					</select>
 					<Icon name="chev" />
 				</span>
 			</div>
 			<div class="row">
-				<label class="row-l" for="pref-start"><Icon name="home" />Pantalla al abrir</label>
+				<label class="row-l" for="pref-start"><Icon name="home" />{t.startView}</label>
 				<span class="sel">
 					<select
 						id="pref-start"
@@ -233,7 +236,7 @@
 						onchange={(e) => {
 							const v = e.currentTarget.value as Settings['start_view'];
 							set('start_view', v);
-							app.toast(`Se abrirá en ${VIEWS[v]}`);
+							app.toast(i18n.t.willOpen(VIEWS[v]));
 						}}
 					>
 						{#each Object.entries(VIEWS) as [v, label] (v)}<option value={v}>{label}</option>{/each}
@@ -242,14 +245,14 @@
 				</span>
 			</div>
 			<div class="row">
-				<span class="row-l" id="week-l"><Icon name="cal" />Inicio de semana</span>
+				<span class="row-l" id="week-l"><Icon name="cal" />{t.weekStart}</span>
 				<div class="seg" role="radiogroup" aria-labelledby="week-l">
-					<button type="button" role="radio" aria-checked={app.settings.week_start === 'mon'} onclick={() => set('week_start', 'mon')}>Lunes</button>
-					<button type="button" role="radio" aria-checked={app.settings.week_start === 'sun'} onclick={() => set('week_start', 'sun')}>Domingo</button>
+					<button type="button" role="radio" aria-checked={app.settings.week_start === 'mon'} onclick={() => set('week_start', 'mon')}>{t.monday}</button>
+					<button type="button" role="radio" aria-checked={app.settings.week_start === 'sun'} onclick={() => set('week_start', 'sun')}>{t.sunday}</button>
 				</div>
 			</div>
 			<div class="row">
-				<span class="row-l" id="fmt-l"><Icon name="clock" />Formato de hora</span>
+				<span class="row-l" id="fmt-l"><Icon name="clock" />{t.timeFormat}</span>
 				<div class="seg" role="radiogroup" aria-labelledby="fmt-l">
 					<button type="button" role="radio" aria-checked={!app.settings.h12} onclick={() => set('h12', false)}>24 h</button>
 					<button type="button" role="radio" aria-checked={app.settings.h12} onclick={() => set('h12', true)}>12 h</button>
@@ -258,24 +261,24 @@
 		</section>
 
 		<section class="card" aria-labelledby="t-h">
-			<h2 id="t-h">Temporizadores</h2>
+			<h2 id="t-h">{t.timers}</h2>
 			<label class="row">
-				<span class="row-l"><Icon name="sec" />Segundos en Flowtime</span>
+				<span class="row-l"><Icon name="sec" />{t.showSeconds}</span>
 				<input type="checkbox" role="switch" class="switch" checked={app.settings.show_seconds} onchange={(e) => set('show_seconds', e.currentTarget.checked)} />
 			</label>
 			<label class="row">
-				<span class="row-l"><Icon name="auto" />Encadenar fases en Pomodoro</span>
+				<span class="row-l"><Icon name="auto" />{t.chainPhases}</span>
 				<input type="checkbox" role="switch" class="switch" checked={app.settings.chain_phases} onchange={(e) => set('chain_phases', e.currentTarget.checked)} />
 			</label>
 		</section>
 
 		<section class="card" aria-labelledby="d-h">
-			<h2 id="d-h">Datos</h2>
+			<h2 id="d-h">{t.data}</h2>
 			<div class="row">
-				<span class="row-l"><Icon name="db" /><span>Historial<small>{n === 1 ? '1 sesión' : `${n} sesiones`}</small></span></span>
+				<span class="row-l"><Icon name="db" /><span>{t.history}<small>{t.sessions(n)}</small></span></span>
 				<div class="row-actions">
 					<button type="button" class="btn" disabled={!n} onclick={exportCsv}><Icon name="down" />CSV</button>
-					<button type="button" class={['btn danger', armed && 'armed']} disabled={!n} onclick={clear}>{armed ? 'Confirmar' : 'Borrar'}</button>
+					<button type="button" class={['btn danger', armed && 'armed']} disabled={!n} onclick={clear}>{armed ? t.confirm : t.clear}</button>
 				</div>
 			</div>
 		</section>

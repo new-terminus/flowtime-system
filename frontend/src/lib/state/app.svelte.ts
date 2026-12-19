@@ -3,14 +3,15 @@
 // localStorage y las sesiones terminadas quedan pendientes hasta que el usuario entre.
 
 import { api, ApiError, type Pair, type Session, type SessionIn, type Settings, type User, type Week } from '#lib/api.ts';
-import { DAY, dayKey, parseDay } from '#lib/format.ts';
+import { addDays, dayKey, parseDay, weekStartKey } from '#lib/format.ts';
+import { browserLang, errorText, i18n, toLang } from '#lib/i18n.svelte.ts';
 
 const LOCAL_KEY = 'flowtime.local';
 const PENDING_KEY = 'flowtime.pending';
 const HISTORY_LIMIT = 50;
 
 export const DEFAULT_SETTINGS: Settings = {
-	lang: 'es',
+	lang: browserLang(),
 	start_view: 'home',
 	week_start: 'mon',
 	h12: false,
@@ -104,13 +105,20 @@ class App {
 
 	count = $derived(this.total + this.pending.length);
 
-	/** Trabajo de los últimos 7 días (hoy al final) en milisegundos. */
+	/**
+	 * Semana actual según el inicio de semana: 7 días con el trabajo de cada uno en milisegundos.
+	 * Con sesión los datos vienen de la API; sin sesión (o mientras llegan) se calcula aquí.
+	 */
 	weekDays = $derived.by(() => {
 		// Marca de día local a partir del reloj compartido, para que el gráfico cambie a medianoche.
 		const today = dayKey(this.now);
-		const days: { ts: number; work: number }[] = this.week
-			? this.week.days.map((d) => ({ ts: parseDay(d.date), work: d.work_seconds * 1000 }))
-			: Array.from({ length: 7 }, (_, i) => ({ ts: today - (6 - i) * DAY, work: 0 }));
+		const first = weekStartKey(today, this.settings.week_start);
+		const server = this.week && this.week.week_start === this.settings.week_start && parseDay(this.week.days[0].date) === first;
+		const days = Array.from({ length: 7 }, (_, i) => {
+			const ts = addDays(first, i);
+			const work = server ? this.week!.days[i].work_seconds * 1000 : 0;
+			return { ts, work, today: ts === today, future: ts > today };
+		});
 		for (const s of this.pending) {
 			const k = dayKey(Date.parse(s.started_at));
 			const d = days.find((x) => dayKey(x.ts) === k);
@@ -145,7 +153,12 @@ class App {
 
 	#loadLocal() {
 		const local = readJSON<{ settings?: Partial<Settings>; pairs?: Pair[] }>(LOCAL_KEY, {});
-		this.settings = { ...DEFAULT_SETTINGS, ...local.settings, timezone: browserTimezone() };
+		this.settings = {
+			...DEFAULT_SETTINGS,
+			...local.settings,
+			lang: toLang(local.settings?.lang, browserLang()),
+			timezone: browserTimezone()
+		};
 		this.pairs = local.pairs?.length ? local.pairs : DEFAULT_PAIRS.map((p) => ({ ...p }));
 	}
 
@@ -183,6 +196,16 @@ class App {
 		}
 	}
 
+	/** Vuelve a pedir la semana actual (al entrar en Inicio o al cambiar el inicio de semana). */
+	async refreshWeek() {
+		if (!this.user) return;
+		try {
+			this.week = await api.week();
+		} catch (e) {
+			this.#handle(e);
+		}
+	}
+
 	/** Carga el historial completo (hasta 500) para "Ver todo". */
 	async loadAllHistory() {
 		if (this.user && this.history.length < this.total) await this.refreshHistory(500);
@@ -204,16 +227,16 @@ class App {
 		}
 		this.pending = left;
 		this.#savePending();
-		if (sent) this.toast(sent === 1 ? '1 sesión sincronizada' : `${sent} sesiones sincronizadas`);
+		if (sent) this.toast(i18n.t.synced(sent));
 	}
 
 	#handle(e: unknown) {
 		if (e instanceof ApiError && e.status === 401 && this.user) {
 			this.#signedOut();
-			this.toast('Tu sesión ha caducado');
+			this.toast(i18n.t.errors.session_expired);
 			return;
 		}
-		this.toast(e instanceof Error ? e.message : 'Algo salió mal');
+		this.toast(errorText(e));
 	}
 
 	#signedOut() {
@@ -262,6 +285,7 @@ class App {
 		if (!this.user) return this.#saveLocal();
 		try {
 			this.settings = await api.updateSettings(patch);
+			if (patch.week_start && patch.week_start !== prev.week_start) await this.refreshWeek();
 		} catch (e) {
 			this.settings = prev;
 			this.#handle(e);
@@ -327,7 +351,7 @@ class App {
 				return true;
 			} catch (e) {
 				if (e instanceof ApiError && e.status === 400) {
-					this.toast(e.message);
+					this.toast(errorText(e));
 					return false;
 				}
 				if (e instanceof ApiError && e.status === 401) this.#signedOut();
@@ -353,3 +377,6 @@ class App {
 }
 
 export const app = new App();
+
+// El idioma de la interfaz es el de los ajustes (de la cuenta o, sin sesión, del navegador).
+i18n.use(() => app.settings.lang);

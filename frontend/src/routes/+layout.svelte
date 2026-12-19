@@ -10,6 +10,7 @@
 	import { app } from '#lib/state/app.svelte.ts';
 	import { pomo, restoreTimers, tickTimers } from '#lib/state/timers.svelte.ts';
 	import { PATHS, ui } from '#lib/state/ui.svelte.ts';
+	import { i18n } from '#lib/i18n.svelte.ts';
 
 	let { children } = $props();
 	let first = true;
@@ -34,6 +35,11 @@
 		void app.settings.pomo_work_min;
 		void app.settings.pomo_rest_min;
 		pomo.syncLength();
+	});
+
+	// <html lang> sigue al idioma de la interfaz.
+	$effect(() => {
+		document.documentElement.lang = i18n.lang;
 	});
 
 	// Como la maqueta: al cambiar de vista, el foco va al título.

@@ -4,6 +4,7 @@
 
 import { app } from './app.svelte.ts';
 import { durMs, MIN } from '#lib/format.ts';
+import { i18n } from '#lib/i18n.svelte.ts';
 
 const KEY = 'flowtime.timers';
 
@@ -83,7 +84,7 @@ class Flow {
 				rest_seconds: secs(rest),
 				cycles_completed: 0
 			});
-			app.toast(synced ? `Guardado: ${durMs(work)} de trabajo` : `Guardado en este dispositivo: ${durMs(work)}`);
+			app.toast(synced ? i18n.t.saved(durMs(work)) : i18n.t.savedLocal(durMs(work)));
 		}
 	}
 
@@ -215,7 +216,7 @@ class Pomo {
 				cycles_completed: this.cyclesDone
 			});
 		}
-		app.toast(`Pomodoro completado: ${durMs(work)} de trabajo`);
+		app.toast(i18n.t.pomoDone(durMs(work)));
 	}
 
 	/** Botón de detener: guarda lo hecho hasta ahora y vuelve al principio. */
@@ -235,7 +236,7 @@ class Pomo {
 		persist();
 		if (work >= MIN_SAVE_MS) {
 			const synced = await app.saveSession(s);
-			app.toast(synced ? `Guardado: ${durMs(work)} de trabajo` : `Guardado en este dispositivo: ${durMs(work)}`);
+			app.toast(synced ? i18n.t.saved(durMs(work)) : i18n.t.savedLocal(durMs(work)));
 		}
 	}
 

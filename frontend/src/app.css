@@ -53,6 +53,9 @@ h2 { font-size:14px }
 .bar-area i { transition:filter .15s,opacity .15s }
 .bars.peek .bcol:not(.cur) i:not(.zero) { opacity:.4 }
 .bars.peek .bcol.cur .blabel { color:#f1eafb }
+/* Días de la semana que aún no han llegado: más tenues, sin barra ni lectura */
+.bcol.future { color:#4d4656 }
+.bcol.future .bar-area { border-bottom:1px dashed #241f2b }
 .home-main { display:grid; gap:18px; min-width:0 }
 .recent-head { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom:8px }
 .rlist { margin:0; padding:0; list-style:none; border:1px solid #232027; border-radius:11px; overflow:hidden }

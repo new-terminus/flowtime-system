@@ -4,12 +4,16 @@
 	import { pomo } from '#lib/state/timers.svelte.ts';
 	import { durMin, mmss } from '#lib/format.ts';
 	import type { Settings } from '#lib/api.ts';
+	import { i18n } from '#lib/i18n.svelte.ts';
+
+	const t = $derived(i18n.t);
 
 	const PC = 2 * Math.PI * 49;
 	const LIM = { work: [5, 120], rest: [1, 30], cycles: [1, 8] } as const;
 	type K = keyof typeof LIM;
 	const FIELD: Record<K, keyof Settings> = { work: 'pomo_work_min', rest: 'pomo_rest_min', cycles: 'pomo_cycles' };
-	const LBL: Record<K, string> = { work: 'Trabajo', rest: 'Descanso', cycles: 'Ciclos' };
+	const LBL: Record<K, string> = $derived({ work: t.work, rest: t.rest, cycles: t.cycles });
+	const LOW: Record<K, string> = $derived({ work: t.workLower, rest: t.restLower, cycles: t.cyclesLower });
 	const ICON: Record<K, string> = { work: 'work', rest: 'rest', cycles: 'cycle' };
 
 	// Marcas del dial (60, una mayor cada 5).
@@ -27,9 +31,9 @@
 	const left = $derived(pomo.leftAt());
 	const frac = $derived(pomo.len ? 1 - left / pomo.len : 0);
 	const cur = $derived((pomo.cycle - 1) * 2 + (pomo.phase === 'rest' ? 1 : 0));
-	const playLabel = $derived(pomo.running ? 'Pausar' : pomo.done ? 'Empezar de nuevo' : pomo.start ? 'Reanudar' : 'Comenzar');
+	const playLabel = $derived(pomo.running ? t.pauseBtn : pomo.done ? t.again : pomo.start ? t.resumeBtn : t.begin);
 	const skipLabel = $derived(
-		pomo.phase === 'work' && pomo.cycle >= n ? 'Terminar Pomodoro' : pomo.phase === 'work' ? 'Saltar a descanso' : 'Saltar a trabajo'
+		pomo.phase === 'work' && pomo.cycle >= n ? t.finishPomo : pomo.phase === 'work' ? t.skipToRest : t.skipToWork
 	);
 	// Segmentos de la barra inferior: trabajo y descanso alternos.
 	const segs = $derived(
@@ -63,7 +67,7 @@
 		<h1 id="h-pomo" tabindex="-1">Pomodoro</h1>
 		<div class="tools">
 			{#if pomo.start && !pomo.done}
-				<button type="button" class="ib" aria-label="Terminar y guardar sesión" title="Terminar y guardar sesión" onclick={finish}>
+				<button type="button" class="ib" aria-label={t.finishSave} title={t.finishSave} onclick={finish}>
 					<Icon name="stop" />
 				</button>
 			{/if}
@@ -72,10 +76,10 @@
 	<div class="pomo">
 		<section
 			class={['stage', pomo.phase === 'rest' && !pomo.done && 'rest', pomo.running && 'on', pomo.done && 'done']}
-			aria-label="Temporizador Pomodoro"
+			aria-label={t.pomoTimer}
 		>
 			<p class="phase">
-				<Icon name={pomo.done ? 'check' : pomo.phase} /><span>{pomo.done ? 'Completado' : pomo.phase === 'work' ? 'Trabajo' : 'Descanso'}</span>
+				<Icon name={pomo.done ? 'check' : pomo.phase} /><span>{pomo.done ? t.completed : pomo.phase === 'work' ? t.work : t.rest}</span>
 			</p>
 			<div class="pdial">
 				<svg viewBox="0 0 120 120" aria-hidden="true">
@@ -89,7 +93,7 @@
 				</svg>
 				<div class="pread">
 					<p class="ptime" role="timer">{mmss(left)}</p>
-					<p class="pcycle" aria-label="Ciclo {Math.min(pomo.cycle, n)} de {n}">
+					<p class="pcycle" aria-label={t.cycleOf(Math.min(pomo.cycle, n), n)}>
 						{#each { length: n } as _, i (i)}
 							<i class={{ done: pomo.done || i < pomo.cycle - 1, cur: !pomo.done && i === pomo.cycle - 1 }}></i>
 						{/each}
@@ -97,7 +101,7 @@
 				</div>
 			</div>
 			<div class="pactions">
-				<button type="button" class="ib round" aria-label="Reiniciar fase" title="Reiniciar fase" onclick={() => pomo.reset()}>
+				<button type="button" class="ib round" aria-label={t.resetPhaseBtn} title={t.resetPhaseBtn} onclick={() => pomo.reset()}>
 					<Icon name="reset" />
 				</button>
 				<button type="button" class="play lg" aria-label={playLabel} title={playLabel} bind:this={playBtn} onclick={() => pomo.play()}>
@@ -114,7 +118,7 @@
 			</div>
 		</section>
 		<section class="psettings" aria-labelledby="ps-h">
-			<div class="panel-head"><h2 id="ps-h">Ajustes</h2></div>
+			<div class="panel-head"><h2 id="ps-h">{t.pomoSettings}</h2></div>
 			{#each ['work', 'rest', 'cycles'] as const as k (k)}
 				{const v = $derived(value(k))}
 				<div class={['step', k === 'rest' && 'r', k === 'cycles' && 'c']}>
@@ -123,16 +127,16 @@
 					<button
 						type="button"
 						class="ib"
-						aria-label="Menos {LBL[k].toLowerCase()}"
-						title="Menos {LBL[k].toLowerCase()}"
+						aria-label={t.less(LOW[k])}
+						title={t.less(LOW[k])}
 						disabled={v <= minOf(k)}
 						onclick={() => step(k, -1)}><Icon name="minus" /></button
 					>
 					<button
 						type="button"
 						class="ib"
-						aria-label="Más {LBL[k].toLowerCase()}"
-						title="Más {LBL[k].toLowerCase()}"
+						aria-label={t.more(LOW[k])}
+						title={t.more(LOW[k])}
 						disabled={v >= LIM[k][1]}
 						onclick={() => step(k, 1)}><Icon name="plus" /></button
 					>

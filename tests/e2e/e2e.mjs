@@ -231,6 +231,236 @@ await page.waitForSelector('dialog#acct[open]');
 await shot(page, '19-entrar-400');
 await page.close();
 
+// ---------------- Idiomas e inicio de semana ----------------
+
+// Palabras de la interfaz en español que no deben quedar con el inglés activo.
+const SPANISH = /\b(Inicio|Configuración|Mi cuenta|Cerrar|Trabajo|trabajo|Descanso|descanso|Historial|historial|Sesión|sesión|sesiones|Empezar|Iniciar|Abrir|Pares|Ajustes|Comenzar|Reiniciar|Reanudar|Pausar|Saltar|Menos|Más|Guardar|Guardado|Cancelar|Eliminar|Nombre|Correo|Contraseña|Idioma|Pantalla|Lunes|Domingo|Formato|Segundos|Encadenar|Datos|Borrar|Esta semana|Últimos|Hoy|Ayer|Entrar|Crear cuenta|Acceso|Navegación|en curso|En pausa|en pausa|Sin sesión|Cuenta|Temporizador|Ciclo|Ciclos|Completado|Pendiente|Nuevo par|Ver todo|Ver menos|Cambiar|Actual|Nueva|Aún|todavía|reciente)\b/;
+
+// Texto visible y oculto (incluidas las etiquetas accesibles y la ventana cerrada) salvo las
+// opciones del selector de idioma, que muestran cada idioma en su propio nombre.
+const leftovers = (page) =>
+	page.evaluate((src) => {
+		const re = new RegExp(src);
+		const found = new Set();
+		const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+		for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+			const el = n.parentElement;
+			if (!el || el.closest('option, script, style, .toast:not(.show)')) continue;
+			const m = n.textContent.match(re);
+			if (m) found.add(`${m[0]} («${n.textContent.trim().slice(0, 40)}»)`);
+		}
+		for (const el of document.querySelectorAll('[aria-label],[title],[placeholder]')) {
+			for (const a of ['aria-label', 'title', 'placeholder']) {
+				const m = el.getAttribute(a)?.match(re);
+				if (m) found.add(`${m[0]} (${a}="${el.getAttribute(a)}")`);
+			}
+		}
+		return [...found];
+	}, SPANISH.source);
+
+const checkEnglish = async (page, where) => {
+	const left = await leftovers(page);
+	ok(`English: sin español en ${where}`, left.length === 0, left.join(', '));
+};
+
+// Iniciales y totales esperados de la semana actual, a partir de la API.
+const weekFromApi = (page) => page.evaluate(() => fetch('/api/sessions/week').then((r) => r.json()));
+const fmtDur = (secs) => {
+	if (secs > 0 && secs < 60) return '<1 min';
+	const m = Math.round(secs / 60);
+	if (m <= 0) return '0 min';
+	return [Math.floor(m / 60) ? `${Math.floor(m / 60)} h` : '', m % 60 ? `${m % 60} min` : ''].filter(Boolean).join(' ');
+};
+const INITIALS = { es: ['D', 'L', 'M', 'X', 'J', 'V', 'S'], en: ['S', 'M', 'T', 'W', 'T', 'F', 'S'] };
+const TODAY = { es: 'Hoy', en: 'Today' };
+
+async function checkWeek(page, lang, weekStart, tag) {
+	const nav = await page.$$('button.nav-item');
+	await nav[0].click(); // Inicio / Home
+	await page.waitForSelector('#h-home');
+	await sleep(700);
+	const w = await weekFromApi(page);
+	const first = new Date(w.days[0].date + 'T12:00:00');
+	const firstDay = weekStart === 'mon' ? 1 : 0;
+	ok(`${tag}: la API empieza la semana en ${weekStart === 'mon' ? 'lunes' : 'domingo'}`, w.week_start === weekStart && first.getDay() === firstDay, w.days[0].date);
+	const expected = w.days.map((d) => (d.today ? TODAY[lang] : INITIALS[lang][new Date(d.date + 'T12:00:00').getDay()]));
+	const labels = await page.$$eval('.bcol .blabel', (els) => els.map((e) => e.textContent.trim()));
+	ok(`${tag}: orden de los días`, labels.join(' ') === expected.join(' '), labels.join(' '));
+	const futures = await page.$$eval('.bcol.future', (els) => els.length);
+	ok(`${tag}: días futuros tenues y sin barra`, futures === w.days.filter((d) => d.future).length && !(await page.$('.bcol.future i')), `${futures} futuros`);
+	ok(`${tag}: total de la semana`, (await text(page, '.summary strong')) === fmtDur(w.total_seconds), `${await text(page, '.summary strong')} / API ${w.total_seconds} s`);
+	ok(`${tag}: texto del resumen`, (await text(page, '.summary span')).endsWith(lang === 'en' ? 'This week' : 'Esta semana'), await text(page, '.summary span'));
+	await page.hover('.bcol.today');
+	await sleep(200);
+	ok(`${tag}: lectura del día de hoy`, (await text(page, '.summary span')).endsWith(TODAY[lang]), await text(page, '.summary span'));
+	await page.mouse.move(5, 5);
+	await sleep(150);
+	return w;
+}
+
+async function setWeekStart(page, weekStart) {
+	const nav = await page.$$('button.nav-item');
+	await nav[3].click(); // Configuración / Settings
+	await page.waitForSelector('#pref-lang');
+	const radios = await page.$$('[role=radiogroup][aria-labelledby="week-l"] [role=radio]');
+	await radios[weekStart === 'mon' ? 0 : 1].click();
+	await sleep(500);
+}
+
+async function i18nPass(width, height, tag) {
+	const page = await newPage(width, height);
+	await page.goto(BASE + '/', { waitUntil: 'networkidle0' });
+	const em = `idioma${Date.now()}@ejemplo.com`;
+	await page.evaluate(async (em) => {
+		const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+		await post('/api/auth/signup', { name: 'Iris Prueba', email: em, password: 'secreto1', timezone: 'America/Lima' });
+		const end = Date.now() - 60_000;
+		await post('/api/sessions', { mode: 'flowtime', started_at: new Date(end - 50 * 60_000).toISOString(), ended_at: new Date(end).toISOString(), work_seconds: 2400, rest_seconds: 600, cycles_completed: 0 });
+		await post('/api/sessions', { mode: 'pomodoro', started_at: new Date(end - 120 * 60_000).toISOString(), ended_at: new Date(end - 90 * 60_000).toISOString(), work_seconds: 1500, rest_seconds: 300, cycles_completed: 1 });
+	}, em);
+	await page.goto(BASE + '/', { waitUntil: 'networkidle0' });
+	await sleep(500);
+	ok(`${tag}: empieza en español`, (await text(page, '#h-home')) === 'Inicio' && (await page.$eval('html', (e) => e.lang)) === 'es');
+
+	// Cambiar a English en Configuración: inmediato, sin recargar.
+	await click(page, 'button.nav-item[title="Configuración"]');
+	await page.waitForSelector('#pref-lang');
+	const opts = await page.$$eval('#pref-lang option', (els) => els.map((e) => e.value).join(','));
+	ok(`${tag}: el selector solo ofrece es y en`, opts === 'es,en', opts);
+	await page.evaluate(() => (window.__noReload = true));
+	await page.select('#pref-lang', 'en');
+	ok(`${tag}: aviso en inglés`, (await toast(page, 'Language')) === 'Language: English');
+	ok(`${tag}: cambio sin recargar`, await page.evaluate(() => window.__noReload === true));
+	ok(`${tag}: <html lang="en">`, (await page.$eval('html', (e) => e.lang)) === 'en');
+	ok(`${tag}: idioma guardado en la cuenta`, (await page.evaluate(() => fetch('/api/settings').then((r) => r.json()))).lang === 'en');
+	ok(`${tag}: título de Settings`, (await text(page, '#h-set')) === 'Settings');
+	await click(page, 'button[aria-controls="pw-form"]');
+	await click(page, '#pw-form button[type=submit]');
+	ok(`${tag}: error de validación en inglés`, (await text(page, '.err')) === 'Enter your current password');
+	await page.type('input[placeholder="Current"]', 'incorrecta');
+	await page.type('input[placeholder="New"]', 'nueva123');
+	await click(page, '#pw-form button[type=submit]');
+	await page.waitForFunction(() => document.querySelector('.err')?.textContent.includes('not correct'), { timeout: 4000 }).catch(() => {});
+	ok(`${tag}: error de la API traducido por código`, (await text(page, '.err')) === 'The current password is not correct');
+	await checkEnglish(page, `Settings (${tag})`);
+	await shot(page, `30-en-settings-${width}`);
+	await click(page, '#pw-form .btn.ghost');
+
+	// Inicio en inglés
+	await click(page, 'button.nav-item[title="Home"]');
+	await page.waitForSelector('#h-home');
+	await sleep(500);
+	ok(`${tag}: Home`, (await text(page, '#h-home')) === 'Home');
+	ok(`${tag}: historial con Today`, (await page.$$eval('.ritem .rwhen', (els) => els.every((e) => e.textContent.startsWith('Today')))));
+	await checkEnglish(page, `Home (${tag})`);
+	await shot(page, `31-en-home-${width}`);
+
+	// Flowtime en inglés, con el reloj en marcha y el formulario de par abierto
+	await click(page, 'button[aria-label="Start Flowtime"]');
+	await page.waitForSelector('#h-flow');
+	await sleep(1500);
+	if (!(await page.$('#panel'))) await click(page, 'button[aria-label="Work and break pairs"]');
+	await click(page, 'button[aria-label="New pair"]');
+	await sleep(200);
+	ok(`${tag}: Flowtime en marcha con etiquetas en inglés`, !!(await page.$('button[aria-label="Pause work"]')));
+	await checkEnglish(page, `Flowtime (${tag})`);
+	await shot(page, `32-en-flowtime-${width}`);
+	await click(page, 'button[aria-label="Cancel"]');
+	await click(page, 'button[aria-label="Finish and save session"]');
+	ok(`${tag}: aviso de guardado en inglés`, (await toast(page, 'Saved')).startsWith('Saved: '), await text(page, '.toast'));
+
+	// Pomodoro en inglés
+	await click(page, 'button.nav-item[title="Pomodoro"]');
+	await page.waitForSelector('#h-pomo');
+	await click(page, 'button[aria-label="Start"]');
+	await sleep(1200);
+	await checkEnglish(page, `Pomodoro (${tag})`);
+	await shot(page, `33-en-pomodoro-${width}`);
+	await click(page, 'button[aria-label="Pause"]');
+	await click(page, 'button.nav-item[title="Home"]');
+	await sleep(500);
+	ok(`${tag}: tarjeta en pausa en inglés`, (await text(page, '.qcard.on .now')).startsWith('Paused · '));
+	await checkEnglish(page, `Home con Pomodoro en pausa (${tag})`);
+	await click(page, 'button.nav-item[title="Pomodoro"]');
+	await page.waitForSelector('button[aria-label="Finish and save session"]');
+	await click(page, 'button[aria-label="Finish and save session"]');
+	await toast(page, 'Saved');
+
+	// Menú de cuenta en inglés
+	await click(page, '#account-btn');
+	await page.waitForSelector('#acct-menu');
+	ok(`${tag}: menú de cuenta en inglés`, (await text(page, '#logout')) === 'Sign out');
+	await checkEnglish(page, `menú de cuenta (${tag})`);
+	await shot(page, `34-en-menu-${width}`);
+	await page.keyboard.press('Escape');
+
+	// Inicio de semana: lunes y domingo, en inglés y en español
+	await setWeekStart(page, 'mon');
+	const wMon = await checkWeek(page, 'en', 'mon', `${tag} lunes (en)`);
+	await shot(page, `35-en-semana-lunes-${width}`);
+	await setWeekStart(page, 'sun');
+	const wSun = await checkWeek(page, 'en', 'sun', `${tag} domingo (en)`);
+	await shot(page, `36-en-semana-domingo-${width}`);
+	ok(`${tag}: la semana cambia con el inicio`, wMon.days[0].date !== wSun.days[0].date, `${wMon.days[0].date} / ${wSun.days[0].date}`);
+
+	// CSV en el idioma actual
+	const csvEn = await page.evaluate(() => fetch('/api/sessions/export?lang=en').then((r) => r.text()));
+	ok(`${tag}: CSV en inglés`, csvEn.startsWith('mode,start,end,work_min,rest_min,cycles'));
+
+	// Volver a español
+	const nav = await page.$$('button.nav-item');
+	await nav[3].click();
+	await page.waitForSelector('#pref-lang');
+	await page.select('#pref-lang', 'es');
+	ok(`${tag}: vuelta a español`, (await toast(page, 'Idioma')) === 'Idioma: Español' && (await text(page, '#h-set')) === 'Configuración' && (await page.$eval('html', (e) => e.lang)) === 'es');
+	await setWeekStart(page, 'mon');
+	await checkWeek(page, 'es', 'mon', `${tag} lunes (es)`);
+	await shot(page, `37-es-semana-lunes-${width}`);
+	await setWeekStart(page, 'sun');
+	await checkWeek(page, 'es', 'sun', `${tag} domingo (es)`);
+	await shot(page, `38-es-semana-domingo-${width}`);
+	const csvEs = await page.evaluate(() => fetch('/api/sessions/export?lang=es').then((r) => r.text()));
+	ok(`${tag}: CSV en español`, csvEs.startsWith('modo,inicio,fin,trabajo_min,descanso_min,ciclos'));
+	await page.close();
+}
+
+await i18nPass(1100, 760, '1100 px');
+await i18nPass(400, 820, '400 px');
+
+// Sin sesión: el idioma sale del navegador (inglés si lo pide, si no español).
+{
+	const ctx = await browser.createBrowserContext();
+	const p = await ctx.newPage();
+	await p.setViewport({ width: 1100, height: 760, deviceScaleFactor: 1 });
+	await p.emulateTimezone('America/Lima');
+	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+	await p.evaluateOnNewDocument(() => {
+		Object.defineProperty(navigator, 'language', { get: () => 'en-US' });
+	});
+	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+	await sleep(400);
+	ok('Sin sesión con navegador en inglés: Home', (await text(p, '#h-home')) === 'Home' && (await p.$eval('html', (e) => e.lang)) === 'en');
+	await checkEnglish(p, 'Home sin sesión');
+	await click(p, '#account-btn');
+	await p.waitForSelector('dialog#acct[open]');
+	await click(p, '#auth-form button[type=submit]');
+	ok('Ventana de acceso: validación en inglés', (await text(p, '.err')) === 'Enter your name');
+	await checkEnglish(p, 'ventana Create account');
+	await shot(p, '39-en-crear-cuenta-1100');
+	await click(p, '#tab-in');
+	await p.type('input[placeholder="Email"]', 'nadie@ejemplo.com');
+	await p.type('input[placeholder="Password"]', 'malmal1');
+	await click(p, '#auth-form button[type=submit]');
+	await p.waitForFunction(() => document.querySelector('.err')?.textContent.includes('Wrong'), { timeout: 5000 }).catch(() => {});
+	ok('Ventana de acceso: error de la API en inglés', (await text(p, '.err')) === 'Wrong email or password');
+	await checkEnglish(p, 'ventana Sign in');
+	await shot(p, '40-en-entrar-1100');
+	await p.setViewport({ width: 400, height: 820 });
+	await sleep(300);
+	await shot(p, '41-en-entrar-400');
+	await ctx.close();
+}
+
 // ---------------- Datos de ejemplo (historial de la maqueta) ----------------
 if (process.env.DEMO) {
 	page = await newPage(1100, 760);
@@ -241,15 +471,30 @@ if (process.env.DEMO) {
 	ok('Demo: login de nora@ejemplo.com', r === 200);
 	await page.goto(BASE + '/', { waitUntil: 'networkidle0' });
 	await sleep(600);
-	ok('Demo: Ver todo (7)', (await text(page, '.more')) === 'Ver todo (7)');
+	await page.evaluate(() => fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ start_view: 'home', lang: 'es' }) }));
+	const nav = await page.$$('button.nav-item');
+	await nav[0].click();
+	await sleep(600);
+	ok('Demo: Ver todo (10)', (await text(page, '.more')) === 'Ver todo (10)', await text(page, '.more'));
+	await setWeekStart(page, 'mon');
+	await checkWeek(page, 'es', 'mon', 'Demo lunes');
 	await shot(page, '20-demo-inicio-1100');
+	await setWeekStart(page, 'sun');
+	await checkWeek(page, 'es', 'sun', 'Demo domingo');
+	await shot(page, '42-demo-semana-domingo-1100');
 	await page.setViewport({ width: 400, height: 820 });
 	await sleep(400);
 	await shot(page, '21-demo-inicio-400');
+	await setWeekStart(page, 'mon');
+	await checkWeek(page, 'es', 'mon', 'Demo lunes 400 px');
+	await shot(page, '43-demo-semana-lunes-400');
 	await page.close();
 }
 
 await browser.close();
 fs.writeFileSync(`${OUT}/resultados.txt`, [...results, '', 'Errores de consola:', ...(errors.length ? errors : ['(ninguno)'])].join('\n') + '\n');
 console.log('\nErrores de consola:', errors.length ? errors : '(ninguno)');
-process.exit(results.some((r) => r.startsWith('FAIL')) || errors.some((e) => e.includes('403')) ? 1 : 0);
+// Un 403 delata una petición que SvelteKit rechazó por falta de Content-Type; el de
+// /api/me/password es la contraseña actual incorrecta que se prueba a propósito.
+const csrf = errors.some((e) => e.includes('[http] 403') && !e.includes('/api/me/password'));
+process.exit(results.some((r) => r.startsWith('FAIL')) || csrf ? 1 : 0);

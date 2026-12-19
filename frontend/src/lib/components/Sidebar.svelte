@@ -5,13 +5,16 @@
 	import { app } from '#lib/state/app.svelte.ts';
 	import { flow, pomo } from '#lib/state/timers.svelte.ts';
 	import { PATHS, ui, type View } from '#lib/state/ui.svelte.ts';
+	import { i18n } from '#lib/i18n.svelte.ts';
 
-	const items: { view: View; label: string; icon: string }[] = [
-		{ view: 'home', label: 'Inicio', icon: 'home' },
+	const t = $derived(i18n.t);
+
+	const items: { view: View; label: string; icon: string }[] = $derived([
+		{ view: 'home', label: t.home, icon: 'home' },
 		{ view: 'flow', label: 'Flowtime', icon: 'flow' },
 		{ view: 'pomo', label: 'Pomodoro', icon: 'pomo' },
-		{ view: 'set', label: 'Configuración', icon: 'set' }
-	];
+		{ view: 'set', label: t.settings, icon: 'set' }
+	]);
 
 	const live = $derived({
 		flow: { on: flow.live, run: !!flow.active },
@@ -26,7 +29,7 @@
 
 <aside>
 	<p class="brand">F<span class="label">lowtime</span></p>
-	<nav aria-label="Navegación principal">
+	<nav aria-label={t.mainNav}>
 		{#each items as it (it.view)}
 			{const state = $derived(it.view === 'flow' || it.view === 'pomo' ? live[it.view] : null)}
 			<button
@@ -39,7 +42,7 @@
 				<span class="tile">
 					<Icon name={it.icon} />
 					{#if state?.on}
-						<span class={['live', state.run && 'run']}><span class="sr">{state.run ? ', en curso' : ', en pausa'}</span></span>
+						<span class={['live', state.run && 'run']}><span class="sr">{state.run ? t.running : t.paused}</span></span>
 					{/if}
 				</span>
 				<span class="label">{it.label}</span>
@@ -50,7 +53,7 @@
 		type="button"
 		class={['account', app.user && 'on']}
 		id="account-btn"
-		title="Mi cuenta"
+		title={t.myAccount}
 		aria-controls="acct-menu"
 		aria-expanded={ui.menu}
 		onclick={account}
@@ -58,6 +61,6 @@
 		<span class="tile" aria-hidden="true">
 			{#if app.user}{app.user.name[0]?.toUpperCase()}{:else}<Icon name="user" />{/if}
 		</span>
-		<span class="label">Mi cuenta</span>
+		<span class="label">{t.myAccount}</span>
 	</button>
 </aside>

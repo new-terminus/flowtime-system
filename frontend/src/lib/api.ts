@@ -1,8 +1,10 @@
 // Cliente de la API (mismo origen, /api). La cookie de sesión viaja sola.
 
+/** Error de la API. `code` es estable (p. ej. email_taken) y la interfaz lo traduce. */
 export class ApiError extends Error {
 	constructor(
 		public status: number,
+		public code: string,
 		message: string
 	) {
 		super(message);
@@ -18,7 +20,7 @@ export interface User {
 }
 
 export interface Settings {
-	lang: 'es' | 'en' | 'pt' | 'ca';
+	lang: 'es' | 'en';
 	start_view: 'home' | 'flow' | 'pomo';
 	week_start: 'mon' | 'sun';
 	h12: boolean;
@@ -51,9 +53,11 @@ export interface Session extends SessionIn {
 	id: number;
 }
 
+/** Semana actual (según week_start) en la zona horaria del usuario: siempre 7 días en orden. */
 export interface Week {
 	timezone: string;
-	days: { date: string; work_seconds: number }[];
+	week_start: Settings['week_start'];
+	days: { date: string; work_seconds: number; future: boolean; today: boolean }[];
 	total_seconds: number;
 }
 
@@ -69,11 +73,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 			body: body === undefined ? undefined : JSON.stringify(body)
 		});
 	} catch {
-		throw new ApiError(0, 'Sin conexión con el servidor');
+		throw new ApiError(0, 'network', 'Sin conexión con el servidor');
 	}
 	if (res.status === 204) return undefined as T;
 	const data = await res.json().catch(() => ({}));
-	if (!res.ok) throw new ApiError(res.status, data.error ?? `Error ${res.status}`);
+	if (!res.ok) throw new ApiError(res.status, data.code ?? 'generic', data.error ?? `Error ${res.status}`);
 	return data as T;
 }
 

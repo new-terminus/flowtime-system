@@ -4,13 +4,16 @@
 	import { app } from '#lib/state/app.svelte.ts';
 	import { flow, type Phase } from '#lib/state/timers.svelte.ts';
 	import { durMin, hms, MIN } from '#lib/format.ts';
+	import { i18n } from '#lib/i18n.svelte.ts';
+
+	const t = $derived(i18n.t);
 
 	const FC = 2 * Math.PI * 46;
-	const PH = { work: 'trabajo', rest: 'descanso' } as const;
-	const phases: { p: Phase; title: string; icon: string }[] = [
-		{ p: 'work', title: 'Trabajo', icon: 'work' },
-		{ p: 'rest', title: 'Descanso', icon: 'rest' }
-	];
+	const PH = $derived({ work: t.workLower, rest: t.restLower });
+	const phases: { p: Phase; title: string; icon: string }[] = $derived([
+		{ p: 'work', title: t.work, icon: 'work' },
+		{ p: 'rest', title: t.rest, icon: 'rest' }
+	]);
 
 	let panelOpen = $state(true);
 	let adding = $state(false);
@@ -32,7 +35,7 @@
 	}
 
 	function playLabel(p: Phase) {
-		return (flow.active === p ? 'Pausar ' : flow.totals[p] ? 'Reanudar ' : 'Iniciar ') + PH[p];
+		return (flow.active === p ? t.pause : flow.totals[p] ? t.resume : t.startPhase)(PH[p]);
 	}
 
 	async function openAdd() {
@@ -72,7 +75,7 @@
 		<h1 id="h-flow" tabindex="-1">Flowtime</h1>
 		<div class="tools">
 			{#if flow.start}
-				<button type="button" class="ib" aria-label="Terminar y guardar sesión" title="Terminar y guardar sesión" onclick={finish}>
+				<button type="button" class="ib" aria-label={t.finishSave} title={t.finishSave} onclick={finish}>
 					<Icon name="stop" />
 				</button>
 			{/if}
@@ -81,8 +84,8 @@
 				class="ib"
 				aria-controls="panel"
 				aria-expanded={panelOpen}
-				aria-label="Pares de trabajo y descanso"
-				title="Pares de trabajo y descanso"
+				aria-label={t.pairsToggle}
+				title={t.pairsToggle}
 				onclick={() => (panelOpen = !panelOpen)}
 			>
 				<Icon name="panel" />
@@ -107,7 +110,7 @@
 						<p class="time" role="timer">{hms(c.ms, app.settings.show_seconds)}</p>
 					</div>
 					<div class="actions">
-						<button type="button" class="ib round" aria-label="Reiniciar {PH[ph.p]}" title="Reiniciar {PH[ph.p]}" onclick={() => flow.reset(ph.p)}>
+						<button type="button" class="ib round" aria-label={t.resetPhase(PH[ph.p])} title={t.resetPhase(PH[ph.p])} onclick={() => flow.reset(ph.p)}>
 							<Icon name="reset" />
 						</button>
 						{#if ph.p === 'work'}
@@ -126,8 +129,8 @@
 		{#if panelOpen}
 			<section class="panel" id="panel" aria-labelledby="panel-h">
 				<div class="panel-head">
-					<h2 id="panel-h">Pares</h2>
-					<button type="button" class="ib" aria-label="Nuevo par" title="Nuevo par" bind:this={addBtn} onclick={openAdd}>
+					<h2 id="panel-h">{t.pairs}</h2>
+					<button type="button" class="ib" aria-label={t.newPair} title={t.newPair} bind:this={addBtn} onclick={openAdd}>
 						<Icon name="plus" />
 					</button>
 				</div>
@@ -138,7 +141,7 @@
 								type="button"
 								class="pick"
 								aria-pressed={pr.is_selected}
-								aria-label="Trabajo {durMin(pr.work_min)}, descanso {durMin(pr.rest_min)}"
+								aria-label={t.pairLabel(durMin(pr.work_min), durMin(pr.rest_min))}
 								onclick={() => app.selectPair(pr.id)}
 							>
 								<span><Icon name="work" />{durMin(pr.work_min)}</span>
@@ -148,8 +151,8 @@
 								<button
 									type="button"
 									class="ib del"
-									aria-label="Eliminar par {durMin(pr.work_min)} y {durMin(pr.rest_min)}"
-									title="Eliminar"
+									aria-label={t.deletePair(durMin(pr.work_min), durMin(pr.rest_min))}
+									title={t.delete}
 									onclick={() => del(pr.id)}
 								>
 									<Icon name="trash" />
@@ -161,18 +164,18 @@
 				{#if adding}
 					<form class="add" onsubmit={submitPair}>
 						<label class="field">
-							<Icon name="work" /><span class="sr">Trabajo en minutos</span>
+							<Icon name="work" /><span class="sr">{t.workMinutes}</span>
 							<input bind:this={workInput} bind:value={fWork} type="number" min="1" max="600" placeholder="90" required />
 							<small aria-hidden="true">min</small>
 						</label>
 						<label class="field">
-							<Icon name="rest" /><span class="sr">Descanso en minutos</span>
+							<Icon name="rest" /><span class="sr">{t.restMinutes}</span>
 							<input bind:value={fRest} type="number" min="1" max="600" placeholder="30" required />
 							<small aria-hidden="true">min</small>
 						</label>
 						<div class="form-actions">
-							<button type="button" class="ib" aria-label="Cancelar" title="Cancelar" onclick={cancelAdd}><Icon name="x" /></button>
-							<button type="submit" class="ib ok" aria-label="Guardar par" title="Guardar par"><Icon name="check" /></button>
+							<button type="button" class="ib" aria-label={t.cancel} title={t.cancel} onclick={cancelAdd}><Icon name="x" /></button>
+							<button type="submit" class="ib ok" aria-label={t.savePair} title={t.savePair}><Icon name="check" /></button>
 						</div>
 					</form>
 				{/if}
