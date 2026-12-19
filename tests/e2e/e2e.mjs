@@ -21,8 +21,22 @@ const browser = await puppeteer.launch({
 	args: ['--no-first-run', '--no-default-browser-check', '--disable-gpu', '--lang=es-ES']
 });
 
+// Durante el cambio de vista (View Transition, ~220 ms) los clics van a la raíz del documento.
+// Igual que haría una persona, se espera a que termine: tras cada waitForSelector y antes de
+// cada clic.
+const settle = (page) => page.waitForFunction(() => !document.activeViewTransition, { polling: 'raf', timeout: 3000 });
+function patch(page) {
+	const wait = page.waitForSelector.bind(page);
+	page.waitForSelector = async (...args) => {
+		const r = await wait(...args);
+		await settle(page);
+		return r;
+	};
+	return page;
+}
+
 async function newPage(width, height) {
-	const page = await browser.newPage();
+	const page = patch(await browser.newPage());
 	await page.setViewport({ width, height, deviceScaleFactor: 1 });
 	await page.emulateTimezone('America/Lima');
 	page.on('console', (m) => m.type() === 'error' && errors.push(`[console] ${m.text()}`));
@@ -32,7 +46,10 @@ async function newPage(width, height) {
 }
 const shot = (page, name) => page.screenshot({ path: `${OUT}/${name}.png`, fullPage: true });
 const text = (page, sel) => page.$eval(sel, (e) => e.textContent.trim());
-const click = (page, sel) => page.click(sel);
+const click = async (page, sel) => {
+	await settle(page);
+	await page.click(sel);
+};
 // Espera a que aparezca un aviso que empiece por `prefix` (o cualquiera si no se indica).
 const toast = async (page, prefix = '') => {
 	try {
@@ -45,6 +62,7 @@ const toast = async (page, prefix = '') => {
 	return text(page, '.toast');
 };
 const clearType = async (page, sel, value) => {
+	await settle(page);
 	await page.click(sel);
 	await page.keyboard.down('Control'); await page.keyboard.press('KeyA'); await page.keyboard.up('Control');
 	await page.keyboard.press('Backspace');
@@ -430,7 +448,7 @@ await i18nPass(400, 820, '400 px');
 // Sin sesión: el idioma sale del navegador (inglés si lo pide, si no español).
 {
 	const ctx = await browser.createBrowserContext();
-	const p = await ctx.newPage();
+	const p = patch(await ctx.newPage());
 	await p.setViewport({ width: 1100, height: 760, deviceScaleFactor: 1 });
 	await p.emulateTimezone('America/Lima');
 	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
@@ -530,7 +548,7 @@ if (process.env.DEMO) {
 	};
 
 	const ctx = await browser.createBrowserContext();
-	const p = await ctx.newPage();
+	const p = patch(await ctx.newPage());
 	await p.emulateTimezone('America/Lima');
 	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
 	await p.setViewport({ width: 1366, height: 768, deviceScaleFactor: 1 });
@@ -593,6 +611,52 @@ if (process.env.DEMO) {
 		await shot(p, `53-menu-${w}x${h}`);
 	}
 	// Al cerrar el contexto se descartan las sesiones en curso (no se guarda nada en el historial).
+	await ctx.close();
+}
+
+// ---------------- Tipografía, transiciones y continuidad de los relojes ----------------
+{
+	const ctx = await browser.createBrowserContext();
+	const p = patch(await ctx.newPage());
+	await p.setViewport({ width: 1366, height: 768, deviceScaleFactor: 1 });
+	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+	const font = await p.evaluate(async () => {
+		await document.fonts.ready;
+		return { ok: document.fonts.check('300 16px "Geist Variable"'), family: getComputedStyle(document.body).fontFamily };
+	});
+	ok('Tipografía: Geist cargada (document.fonts.check)', font.ok && font.family.includes('Geist'), font.family);
+	ok('Transiciones: el contenido tiene view-transition-name', (await p.$eval('.view', (e) => getComputedStyle(e).viewTransitionName)) === 'view');
+	const ind = () => p.$eval('.nav-ind', (e) => ({ i: e.style.getPropertyValue('--i'), tr: getComputedStyle(e).transitionProperty }));
+	const i0 = await ind();
+	await click(p, 'button[aria-label="Iniciar Flowtime"]');
+	await p.waitForSelector('#h-flow');
+	await sleep(1300);
+	const i1 = await ind();
+	ok('Barra lateral: el indicador se desplaza a la sección activa', i0.i === '0' && i1.i === '1' && i1.tr.includes('translate'), `${i0.i} → ${i1.i} (${i1.tr})`);
+	const before = await text(p, '.clock.work .time');
+	await click(p, 'button.nav-item[title="Inicio"]');
+	await p.waitForSelector('#h-home');
+	await sleep(300);
+	await click(p, 'button.nav-item[title="Flowtime"]');
+	await p.waitForSelector('#h-flow');
+	await sleep(1100);
+	const after = await text(p, '.clock.work .time');
+	ok('Cambio de vista: el reloj sigue contando sin reiniciarse', after > before && !!(await p.$('.clock.work.on')), `${before} → ${after}`);
+	// Con "reducir movimiento" la navegación no crea ninguna View Transition.
+	await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+	await p.evaluate(() => {
+		window.__vt = 0;
+		const o = document.startViewTransition?.bind(document);
+		if (o) document.startViewTransition = (cb) => (window.__vt++, o(cb));
+	});
+	await click(p, 'button.nav-item[title="Pomodoro"]');
+	await p.waitForSelector('#h-pomo');
+	ok('Reducir movimiento: cambio de vista inmediato', (await p.evaluate(() => window.__vt)) === 0);
+	await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+	await click(p, 'button.nav-item[title="Inicio"]');
+	await p.waitForSelector('#h-home');
+	ok('Sin reducir movimiento: el cambio de vista usa View Transitions', (await p.evaluate(() => window.__vt)) === 1);
 	await ctx.close();
 }
 
