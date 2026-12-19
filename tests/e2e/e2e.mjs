@@ -491,6 +491,111 @@ if (process.env.DEMO) {
 	await page.close();
 }
 
+// ---------------- Pantallas grandes y pequeñas: alto completo y sin desbordes ----------------
+// Con la demo si DEMO está puesto (si no, con una cuenta nueva). Capturas 50-…: sin sesión en
+// curso; 51-…: con Flowtime en marcha y Pomodoro empezado; 52-…: ventana Entrar; 53-…: menú Mi cuenta.
+{
+	const SIZES = [[1366, 768], [1920, 1080], [2560, 1440], [1100, 760], [400, 820]];
+	const VIEWS = [['inicio', '/'], ['flowtime', '/flowtime'], ['pomodoro', '/pomodoro'], ['configuracion', '/configuracion']];
+	// Mide la página: desborde horizontal, alto de la app, barra lateral y anillos.
+	const measure = (p) =>
+		p.evaluate(() => {
+			const de = document.documentElement;
+			const cw = de.clientWidth;
+			const out = [...document.querySelectorAll('.app *, dialog[open] *')].filter((e) => {
+				if (!e.getClientRects().length || e.closest('.sr, .label')) return false;
+				const r = e.getBoundingClientRect();
+				return r.right > cw + 0.5 || r.left < -0.5;
+			});
+			const app = document.querySelector('.app').getBoundingClientRect();
+			const aside = document.querySelector('aside').getBoundingClientRect();
+			const acc = document.querySelector('#account-btn').getBoundingClientRect();
+			const dials = [...document.querySelectorAll('.dial, .pdial')].map((d) => d.getBoundingClientRect());
+			return {
+				overflowX: de.scrollWidth - cw,
+				out: out.slice(0, 3).map((e) => e.className || e.tagName),
+				appH: app.height,
+				asideH: aside.height,
+				accGap: innerHeight - acc.bottom,
+				ih: innerHeight,
+				dials: dials.map((r) => [Math.round(r.width), Math.round(r.height)])
+			};
+		});
+	const checkSize = async (p, tag) => {
+		const m = await measure(p);
+		ok(`${tag}: sin desborde horizontal`, m.overflowX <= 0 && !m.out.length, m.out.length ? m.out.join(', ') : `${m.overflowX}px`);
+		ok(`${tag}: la app ocupa el alto`, m.appH >= m.ih - 0.5 && Math.abs(m.asideH - m.ih) < 1 && m.accGap >= 0 && m.accGap < 24, `app ${m.appH}, barra ${m.asideH}, ventana ${m.ih}`);
+		if (m.dials.length) ok(`${tag}: anillos redondos`, m.dials.every(([w, h]) => w > 0 && Math.abs(w - h) <= 1), JSON.stringify(m.dials));
+		return m;
+	};
+
+	const ctx = await browser.createBrowserContext();
+	const p = await ctx.newPage();
+	await p.emulateTimezone('America/Lima');
+	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+	await p.setViewport({ width: 1366, height: 768, deviceScaleFactor: 1 });
+
+	// Ventana Entrar sin sesión, a cada tamaño.
+	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+	await click(p, '#account-btn');
+	await p.waitForSelector('dialog#acct[open]');
+	await click(p, '#tab-in');
+	for (const [w, h] of SIZES) {
+		await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
+		await sleep(250);
+		await checkSize(p, `Entrar ${w}×${h}`);
+		await shot(p, `52-entrar-${w}x${h}`);
+	}
+	await p.keyboard.press('Escape');
+
+	const body = process.env.DEMO
+		? { url: '/api/auth/login', data: { email: 'nora@ejemplo.com', password: 'flowtime' } }
+		: { url: '/api/auth/signup', data: { name: 'Pantallas', email: `pantallas${Date.now()}@ejemplo.com`, password: 'secreto1', timezone: 'America/Lima' } };
+	const st = await p.evaluate(
+		(b) => fetch(b.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b.data) }).then((r) => r.status),
+		body
+	);
+	ok('Tamaños: sesión iniciada', st === 200 || st === 201, String(st));
+
+	const pass = async (prefix, label) => {
+		for (const [w, h] of SIZES) {
+			await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
+			for (const [name, path] of VIEWS) {
+				await p.goto(BASE + path, { waitUntil: 'networkidle0' });
+				await sleep(450);
+				await checkSize(p, `${name} ${label} ${w}×${h}`);
+				await shot(p, `${prefix}-${name}-${w}x${h}`);
+			}
+		}
+	};
+	await pass('50', 'sin sesión en curso');
+
+	// Con Flowtime (trabajo) y Pomodoro en marcha.
+	await p.setViewport({ width: 1366, height: 768, deviceScaleFactor: 1 });
+	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+	// Pomodoro primero (queda en pausa al arrancar Flowtime) y Flowtime después, en marcha.
+	await click(p, 'button[aria-label="Iniciar Pomodoro"]');
+	await p.waitForSelector('#h-pomo');
+	await sleep(2200);
+	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+	await click(p, 'button[aria-label="Iniciar Flowtime"]');
+	await p.waitForSelector('#h-flow');
+	await sleep(2200);
+	await pass('51', 'en curso');
+
+	// Menú Mi cuenta.
+	for (const [w, h] of SIZES) {
+		await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
+		await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+		await click(p, '#account-btn');
+		await p.waitForSelector('#acct-menu');
+		await checkSize(p, `menú Mi cuenta ${w}×${h}`);
+		await shot(p, `53-menu-${w}x${h}`);
+	}
+	// Al cerrar el contexto se descartan las sesiones en curso (no se guarda nada en el historial).
+	await ctx.close();
+}
+
 await browser.close();
 fs.writeFileSync(`${OUT}/resultados.txt`, [...results, '', 'Errores de consola:', ...(errors.length ? errors : ['(ninguno)'])].join('\n') + '\n');
 console.log('\nErrores de consola:', errors.length ? errors : '(ninguno)');

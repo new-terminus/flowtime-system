@@ -158,6 +158,12 @@ curl -b c.txt "$B/sessions/export?lang=en"
 
 ## Frontend
 
+- **Tamaño en pantallas grandes:** la app ocupa toda la ventana y todas las medidas de
+  `src/app.css` van en `rem`, con 1rem = 1px de la maqueta × 10. El tamaño de fuente raíz crece
+  con el ancho: escala 1 hasta 1100 px, 1.15 a 1440 px y 1.3 desde 1920 px, así que a 1100 y a
+  400 px todo mide como en la maqueta. El gráfico, los relojes y el anillo de Pomodoro crecen
+  algo más (variable `--x`), el contenido no pasa de unos 1430 px de ancho y se centra, y en
+  Flowtime y Pomodoro el bloque principal se centra en vertical si sobra alto.
 - Los relojes se calculan en el cliente a partir de marcas de tiempo, no sumando ticks. El
   estado en curso se guarda en `localStorage`, sobrevive a una recarga y, al terminar, la sesión
   se envía con `POST /sessions`. Si el Pomodoro llega a cero con la pestaña cerrada, las fases se
@@ -203,7 +209,10 @@ cd frontend && npm install && npm run dev
   idioma a English y comprueba que no quede texto en español (ni en etiquetas accesibles) en
   ninguna pantalla, menú ni ventana; vuelve a Español; y cambia el inicio de semana para
   comprobar el orden de los días, los días futuros y el total frente a la API (capturas
-  `30-…` a `43-…`).
+  `30-…` a `43-…`). Por último recorre las cuatro pantallas, la ventana Entrar y el menú Mi
+  cuenta a 1366×768, 1920×1080, 2560×1440, 1100×760 y 400×820, sin y con una sesión en curso,
+  y comprueba que no haya desbordes horizontales, que la app ocupe el alto de la ventana con
+  Mi cuenta abajo y que los anillos sean redondos (capturas `50-…` a `53-…`).
 - Backend: `internal/api/week_test.go` prueba la semana con hoy en domingo, lunes y sábado para
   los dos inicios de semana, y el cambio de día según la zona horaria.
 
