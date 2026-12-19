@@ -2,13 +2,12 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import { app } from '#lib/state/app.svelte.ts';
 	import { pomo } from '#lib/state/timers.svelte.ts';
-	import { durMin, mmss } from '#lib/format.ts';
+	import { durMin, MIN, mmss } from '#lib/format.ts';
 	import type { Settings } from '#lib/api.ts';
 	import { i18n } from '#lib/i18n.svelte.ts';
 
 	const t = $derived(i18n.t);
 
-	const PC = 2 * Math.PI * 49;
 	const LIM = { work: [5, 120], rest: [1, 30], cycles: [1, 8] } as const;
 	type K = keyof typeof LIM;
 	const FIELD: Record<K, keyof Settings> = { work: 'pomo_work_min', rest: 'pomo_rest_min', cycles: 'pomo_cycles' };
@@ -78,18 +77,21 @@
 			class={['stage', pomo.phase === 'rest' && !pomo.done && 'rest', pomo.running && 'on', pomo.done && 'done']}
 			aria-label={t.pomoTimer}
 		>
-			<p class="phase">
-				<Icon name={pomo.done ? 'check' : pomo.phase} /><span>{pomo.done ? t.completed : pomo.phase === 'work' ? t.work : t.rest}</span>
-			</p>
+			<div class="clock-head">
+				<p class="phase">
+					<Icon name={pomo.done ? 'check' : pomo.phase} /><span>{pomo.done ? t.completed : pomo.phase === 'work' ? t.work : t.rest}</span>
+				</p>
+				<span class="guide">{durMin(Math.round(pomo.len / MIN))}</span>
+			</div>
 			<div class="pdial">
 				<svg viewBox="0 0 120 120" aria-hidden="true">
-					<g>
-						{#each ticks as t, i (i)}
-							<line class={['tick', t.major && 'major']} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} />
-						{/each}
-					</g>
-					<circle class="track" cx="60" cy="60" r="49" />
-					<circle class="arc" cx="60" cy="60" r="49" style:stroke-dasharray={PC} style:stroke-dashoffset={pomo.done ? 0 : PC * (1 - left / pomo.len)} />
+					{#each ticks as t, i (i)}
+						<line class={['tick', t.major && 'major']} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} />
+					{/each}
+				</svg>
+				<svg aria-hidden="true">
+					<circle class="track" cx="50%" cy="50%" />
+					<circle class="arc" cx="50%" cy="50%" pathLength="100" stroke-dasharray="100" style:stroke-dashoffset={pomo.done ? 0 : 100 * (1 - left / pomo.len)} />
 				</svg>
 				<div class="pread">
 					<p class="ptime" role="timer">{mmss(left)}</p>
@@ -100,11 +102,11 @@
 					</p>
 				</div>
 			</div>
-			<div class="pactions">
+			<div class="actions">
 				<button type="button" class="ib round" aria-label={t.resetPhaseBtn} title={t.resetPhaseBtn} onclick={() => pomo.reset()}>
 					<Icon name="reset" />
 				</button>
-				<button type="button" class="play lg" aria-label={playLabel} title={playLabel} bind:this={playBtn} onclick={() => pomo.play()}>
+				<button type="button" class="play" aria-label={playLabel} title={playLabel} bind:this={playBtn} onclick={() => pomo.play()}>
 					<Icon name="play" class="p-play" /><Icon name="pause" class="p-pause" />
 				</button>
 				<button type="button" class="ib round" aria-label={skipLabel} title={skipLabel} disabled={pomo.done} onclick={() => pomo.next(false)}>

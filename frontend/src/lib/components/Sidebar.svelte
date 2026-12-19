@@ -21,6 +21,9 @@
 		pomo: { on: pomo.live, run: pomo.running }
 	});
 
+	// Posición del indicador de la sección activa (se desliza con una transición CSS).
+	const current = $derived(items.findIndex((it) => page.url.pathname === PATHS[it.view]));
+
 	function account() {
 		if (app.user) ui.menu = !ui.menu;
 		else ui.auth = true;
@@ -30,6 +33,7 @@
 <aside>
 	<p class="brand">F<span class="label">lowtime</span></p>
 	<nav aria-label={t.mainNav}>
+		<span class="nav-ind" aria-hidden="true" hidden={current < 0} style:--i={Math.max(0, current)}></span>
 		{#each items as it (it.view)}
 			{const state = $derived(it.view === 'flow' || it.view === 'pomo' ? live[it.view] : null)}
 			<button

@@ -162,8 +162,25 @@ curl -b c.txt "$B/sessions/export?lang=en"
   `src/app.css` van en `rem`, con 1rem = 1px de la maqueta × 10. El tamaño de fuente raíz crece
   con el ancho: escala 1 hasta 1100 px, 1.15 a 1440 px y 1.3 desde 1920 px, así que a 1100 y a
   400 px todo mide como en la maqueta. El gráfico, los relojes y el anillo de Pomodoro crecen
-  algo más (variable `--x`), el contenido no pasa de unos 1430 px de ancho y se centra, y en
-  Flowtime y Pomodoro el bloque principal se centra en vertical si sobra alto.
+  algo más (variable `--x`) y el contenido no pasa de unos 1430 px de ancho y se centra.
+- **Tipografía:** Geist (variable), autoalojada con `@fontsource-variable/geist` y precargada;
+  no usa ninguna CDN, así que funciona sin conexión como PWA. Relojes y duraciones con cifras
+  tabulares (`tabular-nums`); los relojes grandes, en Geist 300 con espaciado ajustado, igual en
+  Flowtime y Pomodoro. Una sola escala en variables de `app.css`: `--fs-title` (título de
+  pantalla), `--fs-section` (título de sección, en versalitas), `--fs-body`, `--fs-small` y
+  `--fs-num` (cifra grande), con sus pesos `--fw-*`.
+- **Retícula y componentes comunes:** las cuatro pantallas tienen la misma cabecera (título a la
+  izquierda, acciones por icono a la derecha) y el contenido alineado arriba. Inicio, Flowtime y
+  Pomodoro usan columna principal + columna lateral del mismo ancho (`--side`) y separación
+  (`--gap`); Configuración ocupa la columna principal de esa retícula. Todas las secciones son
+  la misma tarjeta (radio, borde, fondo, relleno y brillo violeta si está activa) con el título
+  en versalitas dentro. Los dos relojes comparten cabecera, grosor de anillo (`--ring`), cifra y
+  botones. Espaciado con una sola escala (`--s-1` … `--s-8`: 4/8/12/16/24/32 px de la maqueta).
+- **Transiciones:** al cambiar de vista solo se anima el contenido (fundido y 8 px de
+  desplazamiento, unos 220 ms) con View Transitions desde `onNavigate`; sin soporte, una
+  animación CSS equivalente. La barra lateral no se mueve y su indicador de sección activa se
+  desliza entre elementos. Con `prefers-reduced-motion: reduce` el cambio es inmediato. Los
+  relojes no se reinician: su estado es global y sale de marcas de tiempo.
 - Los relojes se calculan en el cliente a partir de marcas de tiempo, no sumando ticks. El
   estado en curso se guarda en `localStorage`, sobrevive a una recarga y, al terminar, la sesión
   se envía con `POST /sessions`. Si el Pomodoro llega a cero con la pestaña cerrada, las fases se
@@ -213,6 +230,13 @@ cd frontend && npm install && npm run dev
   cuenta a 1366×768, 1920×1080, 2560×1440, 1100×760 y 400×820, sin y con una sesión en curso,
   y comprueba que no haya desbordes horizontales, que la app ocupe el alto de la ventana con
   Mi cuenta abajo y que los anillos sean redondos (capturas `50-…` a `53-…`).
+  Al final comprueba que la fuente Geist se ha cargado (`document.fonts.check`), que el
+  indicador de la barra lateral se desplaza, que un reloj en marcha sigue contando tras ir a
+  otra vista y volver, y que con "reducir movimiento" no se usa View Transition.
+- Capturas de diseño: `node capturas.mjs ../../artifacts/capturas <etiqueta>` deja las cuatro
+  pantallas a 1920×1080, 1366×768 y 400×820 con la cuenta de ejemplo y sesiones en curso
+  (`60-<etiqueta>-…`), y `node transicion.mjs ../../artifacts/capturas` una tira del cambio de
+  vista a cámara lenta (`60-transicion-tira.png`).
 - Backend: `internal/api/week_test.go` prueba la semana con hoy en domingo, lunes y sábado para
   los dos inicios de semana, y el cambio de día según la zona horaria.
 

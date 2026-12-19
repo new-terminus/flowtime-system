@@ -8,7 +8,6 @@
 
 	const t = $derived(i18n.t);
 
-	const FC = 2 * Math.PI * 46;
 	const PH = $derived({ work: t.workLower, rest: t.restLower });
 	const phases: { p: Phase; title: string; icon: string }[] = $derived([
 		{ p: 'work', title: t.work, icon: 'work' },
@@ -31,7 +30,7 @@
 	function clock(p: Phase) {
 		const ms = flow.elapsed(p);
 		const goal = (app.selected?.[p === 'work' ? 'work_min' : 'rest_min'] ?? 1) * MIN;
-		return { ms, goal, over: ms >= goal, offset: FC * (1 - Math.min(1, ms / goal)) };
+		return { ms, goal, over: ms >= goal, offset: 100 * (1 - Math.min(1, ms / goal)) };
 	}
 
 	function playLabel(p: Phase) {
@@ -99,13 +98,13 @@
 				{const lbl = $derived(playLabel(ph.p))}
 				<section class={['clock', ph.p, flow.active === ph.p && 'on', c.over && 'over']} aria-labelledby="{ph.p}-h">
 					<div class="clock-head">
-						<h2 id="{ph.p}-h"><Icon name={ph.icon} />{ph.title}</h2>
+						<h2 class="phase" id="{ph.p}-h"><Icon name={ph.icon} />{ph.title}</h2>
 						<span class="guide">{durMin(app.selected?.[ph.p === 'work' ? 'work_min' : 'rest_min'] ?? 0)}</span>
 					</div>
 					<div class="dial">
-						<svg viewBox="0 0 100 100" aria-hidden="true">
-							<circle class="track" cx="50" cy="50" r="46" />
-							<circle class="arc" cx="50" cy="50" r="46" style:stroke-dasharray={FC} style:stroke-dashoffset={c.offset} />
+						<svg aria-hidden="true">
+							<circle class="track" cx="50%" cy="50%" />
+							<circle class="arc" cx="50%" cy="50%" pathLength="100" stroke-dasharray="100" style:stroke-dashoffset={c.offset} />
 						</svg>
 						<p class="time" role="timer">{hms(c.ms, app.settings.show_seconds)}</p>
 					</div>

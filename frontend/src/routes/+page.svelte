@@ -97,7 +97,7 @@
 				</div>
 			</section>
 			<section class="recent" aria-labelledby="history-title">
-				<div class="recent-head">
+				<div class="panel-head">
 					<h2 id="history-title">{t.recent}</h2>
 					{#if app.count > 3}
 						<button type="button" class="more" aria-expanded={expanded} aria-controls="hist-body" onclick={toggleAll}>
@@ -125,7 +125,7 @@
 			</section>
 		</div>
 		<section class="quick" aria-labelledby="quick-h">
-			<h2 id="quick-h">{t.start}</h2>
+			<div class="panel-head"><h2 id="quick-h">{t.start}</h2></div>
 			<div class="quick-list">
 				{#each quick as q (q.m)}
 					{const lbl = $derived(q.on ? t.open(NAME[q.m]) : t.launch(NAME[q.m]))}
