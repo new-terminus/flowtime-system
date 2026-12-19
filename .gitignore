@@ -1,0 +1,22 @@
+# Variables locales (solo se versiona .env.example)
+.env
+.env.*
+!.env.example
+
+# Frontend
+node_modules/
+frontend/.svelte-kit/
+frontend/build/
+
+# Backend
+backend/bin/
+
+# Capturas y artefactos de pruebas locales
+artifacts/
+
+# Editores y sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
