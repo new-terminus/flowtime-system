@@ -8,13 +8,14 @@ import { browserLang, errorText, i18n, toLang, type Lang } from '#lib/i18n.svelt
 import { signInPath, startPath } from '#lib/routes.ts';
 import { goto } from '$app/navigation';
 import { toasts, type ToastOptions } from './toasts.svelte.ts';
+import { claimLocal, clearLocal, KEYS } from './local.ts';
 
-const PENDING_KEY = 'flowtime.pending';
+const PENDING_KEY = KEYS.pending;
 /** Idioma elegido sin sesión (presentación, Entrar, Crear cuenta) o el último de la cuenta. */
 const LANG_KEY = 'flowtime.lang';
 /** "Pantalla al abrir" de la última cuenta que entró en este navegador; se borra al salir. Sirve
  *  para abrir la app sin conexión desde / (la PWA), donde el servidor no puede redirigir. */
-const START_KEY = 'flowtime.start';
+const START_KEY = KEYS.start;
 const HISTORY_LIMIT = 50;
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -188,13 +189,12 @@ class App {
 	 * Entrar. Sin conexión con el servidor la app sigue abierta con los valores por defecto.
 	 */
 	async init(): Promise<boolean> {
-		this.pending = readJSON<SessionIn[]>(PENDING_KEY, []);
 		if (this.user) {
 			this.ready = true;
 			return true;
 		}
 		try {
-			this.user = await api.me();
+			this.#adopt(await api.me());
 			await this.#loadAccount();
 		} catch (e) {
 			this.user = null;
@@ -202,10 +202,31 @@ class App {
 				store(START_KEY, null);
 				return false;
 			}
+			// Sin conexión: se sigue con lo guardado en este navegador.
+			this.pending = readJSON<SessionIn[]>(PENDING_KEY, []);
 			console.warn(e);
 		}
 		this.ready = true;
 		return true;
+	}
+
+	/**
+	 * True si al entrar se descartó estado local de otra cuenta; la app deja entonces los relojes
+	 * a cero (ver (app)/+layout.svelte). Se consume al leerlo con takeDiscarded().
+	 */
+	#discarded = false;
+
+	takeDiscarded() {
+		const d = this.#discarded;
+		this.#discarded = false;
+		return d;
+	}
+
+	/** Fija la cuenta y se queda solo con el estado local que es suyo. */
+	#adopt(user: User) {
+		this.user = user;
+		if (claimLocal(user.id)) this.#discarded = true;
+		this.pending = readJSON<SessionIn[]>(PENDING_KEY, []);
 	}
 
 	/** Idioma sin sesión (selector de la presentación, Entrar y Crear cuenta). */
@@ -313,23 +334,31 @@ class App {
 	// ---------- Cuenta ----------
 
 	async login(email: string, password: string) {
-		this.user = await api.login({ email, password });
+		this.#adopt(await api.login({ email, password }));
 		await this.#loadAccount();
 	}
 
 	/** Crea la cuenta con el idioma elegido en la presentación. */
 	async signup(name: string, email: string, password: string) {
-		this.user = await api.signup({ name, email, password, timezone: browserTimezone(), lang: this.settings.lang });
+		this.#adopt(await api.signup({ name, email, password, timezone: browserTimezone(), lang: this.settings.lang }));
 		await this.#loadAccount();
 	}
 
+	/**
+	 * Cierra la sesión: primero intenta subir a esta cuenta las sesiones pendientes y después
+	 * borra todo el estado local de usuario, para que no pase a la siguiente cuenta. (Los relojes
+	 * en curso los guarda antes quien llama, con saveLiveTimers.)
+	 */
 	async logout() {
+		await this.#flushPending();
 		try {
 			await api.logout();
 		} catch {
 			/* aunque falle la red, se cierra en este dispositivo */
 		}
 		this.#signedOut();
+		this.pending = [];
+		clearLocal();
 	}
 
 	async updateMe(patch: { name?: string; email?: string }) {

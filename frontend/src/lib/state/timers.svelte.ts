@@ -6,7 +6,9 @@ import { app } from './app.svelte.ts';
 import { durMs, MIN } from '#lib/format.ts';
 import { i18n } from '#lib/i18n.svelte.ts';
 
-const KEY = 'flowtime.timers';
+import { KEYS } from './local.ts';
+
+const KEY = KEYS.timers;
 
 export type Phase = 'work' | 'rest';
 
@@ -343,6 +345,29 @@ function persist() {
 		);
 	} catch {
 		/* sin almacenamiento: los relojes siguen funcionando en memoria */
+	}
+}
+
+/**
+ * Al cerrar sesión: termina y guarda en la cuenta lo que haya en curso (Flowtime y Pomodoro),
+ * para no perderlo ni dejarlo a la siguiente cuenta.
+ */
+export async function saveLiveTimers() {
+	if (flow.live) await flow.finish();
+	if (pomo.live) await pomo.finish();
+}
+
+/** Deja los dos relojes a cero y borra su copia en localStorage. */
+export function resetTimers() {
+	flow.active = null;
+	flow.since = 0;
+	flow.totals = { work: 0, rest: 0 };
+	flow.start = 0;
+	pomo.init();
+	try {
+		localStorage.removeItem(KEY);
+	} catch {
+		/* se ignora */
 	}
 }
 

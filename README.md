@@ -206,6 +206,13 @@ curl -b c.txt "$B/sessions/export?lang=en"
 - **La app requiere cuenta.** No hay modo invitado: ajustes, pares e historial viven en la
   cuenta. Solo las sesiones terminadas que no se pudieron enviar (sin conexión) esperan en
   `localStorage` y se suben solas al volver.
+- **Estado local por cuenta** (`src/lib/state/local.ts`): relojes en curso, sesiones
+  pendientes, avisos ya dados y pantalla al abrir van asociados al id del usuario
+  (`flowtime.owner`). El servidor escribe ese id en `<meta name="flowtime-user">` al servir una
+  vista de la app, así que lo que sea de otra cuenta se descarta antes de restaurar los relojes
+  (también al entrar o registrarse). Al cerrar sesión se terminan y guardan los relojes en
+  curso, se suben las pendientes a esa cuenta y se borra todo ese estado; el idioma elegido sin
+  sesión (`flowtime.lang`) se conserva.
 - **Rutas y sesión:** la sesión se comprueba en el servidor (`hooks.server.ts`, con
   `GET /api/settings` y la cookie del navegador) antes de enviar la página, así que no parpadea
   la vista equivocada:
@@ -321,7 +328,9 @@ cd frontend && npm install && npm run dev
   que respeta `next` y guarda `lang: en`; el login con la demo respetando `next`; que con sesión
   `/`, `/entrar` y `/registro` redirigen; que un `next` externo se ignora; que Configuración
   queda justo encima de Mi cuenta (orden en el DOM y posición, también a 400 px) y el indicador
-  entre grupos; y deja la presentación a 1920, 1440 y 390 px, `/entrar` y `/registro` a 1440 y
+  entre grupos; que al cerrar sesión no queda estado local y una cuenta B no ve relojes,
+  pendientes ni historial de A (tampoco si quedó estado de A en el navegador), y que A conserva
+  sus sesiones al volver; y deja la presentación a 1920, 1440 y 390 px, `/entrar` y `/registro` a 1440 y
   390 px, el menú Mi cuenta y Configuración seleccionada.
   Al final comprueba que la fuente Geist se ha cargado (`document.fonts.check`), que el
   indicador de la barra lateral se desplaza, que un reloj en marcha sigue contando tras ir a
@@ -354,9 +363,9 @@ cd frontend && npm install && npm run dev
 
 ## Limitaciones conocidas
 
-- Al cerrar sesión, un Flowtime o Pomodoro en curso queda guardado en el navegador (en pausa
-  de avisos mientras no haya sesión) y sigue al volver a entrar, también si entra otra cuenta
-  en el mismo navegador; las sesiones pendientes de enviar se suben a la cuenta que entre.
+- Al cerrar sesión, lo que esté en curso se termina y se guarda en la cuenta, y las sesiones
+  pendientes se intentan subir; si no hay conexión, esas pendientes se pierden al limpiar el
+  navegador.
 - Sin conexión, la PWA abre desde `/` la pantalla al abrir de la última cuenta que entró en ese
   navegador (el servidor no puede redirigir); si nunca hubo una, se ve la presentación.
 - La presentación se pinta en el navegador (la app es una SPA, `ssr = false`): sin JavaScript

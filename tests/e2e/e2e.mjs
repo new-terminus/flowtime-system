@@ -105,7 +105,8 @@ await click(page, 'button[aria-label="Iniciar Flowtime"]');
 await page.waitForSelector('#h-flow');
 await sleep(3200);
 await click(page, 'button[aria-label="Iniciar descanso"]');
-await sleep(2200);
+// El reloj se pinta cada 250 ms: 2,6 s dejan margen para leer al menos 2 s.
+await sleep(2600);
 const workT = await text(page, '.clock.work .time');
 const restT = await text(page, '.clock.rest .time');
 ok('Flowtime: el reloj de trabajo avanzó', workT >= '00:00:03', workT);
@@ -1252,15 +1253,36 @@ if (process.env.DEMO) {
 	await ctx.close();
 }
 
-// Captura una página pública a 1440 y 390 px (capturas 90-…).
+// Espera a que terminen las animaciones finitas (entradas de anillos y barras); las infinitas
+// (punto "en curso", indicador de carga) no cuentan.
+const animationsDone = (p) =>
+	p
+		.waitForFunction(
+			() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity),
+			{ timeout: 8000, polling: 100 }
+		)
+		.catch(() => {});
+
+// Captura una página pública a 1440 y 390 px (capturas 90-…), con las animaciones terminadas.
 async function page_shot_sizes(p, url, name) {
 	for (const [w, h] of [[1440, 900], [390, 844]]) {
 		await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
 		await p.goto(BASE + url, { waitUntil: 'networkidle0' });
-		await sleep(1800);
+		await animationsDone(p);
 		const ox = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 		ok(`${url} ${w}×${h}: sin desborde horizontal${w < 900 ? ' y sin panel lateral' : ' y con vista lateral'}`, ox <= 0 && (w < 900) === !(await p.$eval('.auth-side', (e) => e.getClientRects().length)), `${ox}px`);
-		await shot(p, `90-${name}-${w}`);
+		if (w >= 900) {
+			const side = await p.evaluate(() => ({
+				arcs: [...document.querySelectorAll('.auth-side .arc')].map((e) => Math.round(parseFloat(getComputedStyle(e).strokeDashoffset))),
+				bars: [...document.querySelectorAll('.auth-side .bar-area i')].map((e) => Math.round(e.getBoundingClientRect().height))
+			}));
+			ok(`${url}: la vista lateral muestra progreso en los anillos y barras`, side.arcs.length === 2 && side.arcs.every((o) => o > 0 && o < 95) && side.bars.length === 5 && side.bars.every((hh) => hh > 10), JSON.stringify(side));
+		}
+		// La captura de página completa redimensiona la ventana un instante: el panel lateral cruza
+		// su corte de 900 px (display:none) y su animación de entrada vuelve a empezar. Si la
+		// página cabe, se captura la ventana tal cual.
+		const fits = await p.evaluate(() => document.documentElement.scrollHeight <= innerHeight);
+		await p.screenshot({ path: `${OUT}/90-${name}-${w}.png`, fullPage: !fits });
 	}
 	await p.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
 }
@@ -1289,7 +1311,8 @@ async function page_shot_sizes(p, url, name) {
 			await sleep(40);
 		}
 		await p.evaluate(() => scrollTo(0, 0));
-		await sleep(1600);
+		await animationsDone(p);
+		await sleep(200);
 		await shot(p, name);
 	};
 
@@ -1510,6 +1533,103 @@ async function page_shot_sizes(p, url, name) {
 		ok(`next externo ignorado (${bad})`, u.origin === new URL(BASE).origin && u.pathname === demoStart, p.url());
 		await p.evaluate(() => fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' } }));
 	}
+	await ctx.close();
+}
+
+// ---------------- Estado local por cuenta: nada pasa de una cuenta a otra ----------------
+{
+	const ctx = await browser.createBrowserContext();
+	const p = patch(await ctx.newPage());
+	await p.setViewport({ width: 1100, height: 760, deviceScaleFactor: 1 });
+	await p.emulateTimezone('America/Lima');
+	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+	const local = () =>
+		p.evaluate(() => Object.fromEntries(['flowtime.timers', 'flowtime.pending', 'flowtime.alerts', 'flowtime.owner', 'flowtime.start'].map((k) => [k, localStorage.getItem(k)])));
+	const total = () => p.evaluate(() => fetch('/api/sessions?limit=50').then((r) => r.json()).then((j) => j.total));
+	const signup = async (name, mail) => {
+		await p.goto(BASE + '/registro', { waitUntil: 'networkidle0' });
+		await p.type('#f-name', name);
+		await p.type('#f-email', mail);
+		await p.type('#f-pass', 'secreto1');
+		await click(p, '#auth-form button[type=submit]');
+		await p.waitForSelector('#h-home');
+	};
+	const logout = async () => {
+		await click(p, '#account-btn');
+		await p.waitForSelector('#acct-menu');
+		await click(p, '#logout');
+		await p.waitForSelector('.hero');
+	};
+	const stamp = Date.now();
+	const mailA = `cuenta-a${stamp}@ejemplo.com`;
+	const mailB = `cuenta-b${stamp}@ejemplo.com`;
+
+	// A: una sesión terminada (sincronizada), otra pendiente de enviar y un Flowtime en marcha.
+	await signup('Ana Uno', mailA);
+	const idA = await p.evaluate(() => fetch('/api/me').then((r) => r.json()).then((u) => u.id));
+	await click(p, 'button[aria-label="Iniciar Flowtime"]');
+	await p.waitForSelector('#h-flow');
+	await sleep(1500);
+	await click(p, 'button[aria-label="Terminar y guardar sesión"]');
+	await toast(p, 'Guardado');
+	ok('Cuentas: A tiene una sesión sincronizada', (await total()) === 1);
+	await p.evaluate(() => {
+		const end = Date.now() - 120_000;
+		localStorage.setItem('flowtime.pending', JSON.stringify([{ mode: 'pomodoro', started_at: new Date(end - 1500_000).toISOString(), ended_at: new Date(end).toISOString(), work_seconds: 1500, rest_seconds: 0, cycles_completed: 1 }]));
+	});
+	await p.reload({ waitUntil: 'networkidle0' });
+	await sleep(500);
+	await click(p, 'button.nav-item[title="Inicio"]');
+	await p.waitForSelector('#h-home');
+	await click(p, 'button[aria-label="Iniciar Flowtime"]');
+	await p.waitForSelector('#h-flow');
+	await sleep(1500);
+	const beforeA = await local();
+	ok('Cuentas: el estado local de A queda asociado a su id', beforeA['flowtime.owner'] === String(idA) && JSON.parse(beforeA['flowtime.timers']).flow.active === 'work', JSON.stringify(beforeA));
+	const totalBefore = await total();
+	await logout();
+	const afterLogout = await local();
+	ok('Cerrar sesión: borra relojes, pendientes, avisos y dueño del navegador', Object.values(afterLogout).every((v) => v === null), JSON.stringify(afterLogout));
+
+	// B: no ve nada de A.
+	await signup('Berta Dos', mailB);
+	const b = await p.evaluate(() => ({
+		live: document.querySelectorAll('.nav-item .live').length,
+		quick: document.querySelectorAll('.qcard.on').length,
+		empty: !!document.querySelector('.empty'),
+		rows: document.querySelectorAll('.ritem').length,
+		summary: document.querySelector('.summary strong').textContent.trim()
+	}));
+	ok('Cuentas: B entra sin relojes en curso ni historial de A', b.live === 0 && b.quick === 0 && b.empty && b.rows === 0 && b.summary === '0 min', JSON.stringify(b));
+	await click(p, 'button.nav-item[title="Flowtime"]');
+	await p.waitForSelector('#h-flow');
+	await sleep(400);
+	ok('Cuentas: los relojes de B están a cero', (await text(p, '.clock.work .time')) === '00:00:00' && !(await p.$('.clock.on')));
+	ok('Cuentas: B no tiene sesiones en la API', (await total()) === 0);
+	// Estado de A que quedara en el navegador (p. ej. sesión caducada sin cerrar): se ignora.
+	await p.evaluate((idA) => {
+		const t = Date.now();
+		localStorage.setItem('flowtime.owner', String(idA));
+		localStorage.setItem('flowtime.timers', JSON.stringify({ v: 1, flow: { active: 'work', since: t - 600000, totals: { work: 0, rest: 0 }, start: t - 600000 }, pomo: { phase: 'work', cycle: 1, len: 1500000, left: 1500000, running: false, endAt: 0, workDone: 0, restDone: 0, cyclesDone: 0, start: 0, done: false } }));
+		localStorage.setItem('flowtime.pending', JSON.stringify([{ mode: 'flowtime', started_at: new Date(t - 3600000).toISOString(), ended_at: new Date(t - 3000000).toISOString(), work_seconds: 600, rest_seconds: 0, cycles_completed: 0 }]));
+	}, idA);
+	await p.reload({ waitUntil: 'networkidle0' });
+	await sleep(600);
+	const stale = await p.evaluate(() => ({ on: !!document.querySelector('.clock.on'), time: document.querySelector('.clock.work .time').textContent.trim(), owner: localStorage.getItem('flowtime.owner'), pending: localStorage.getItem('flowtime.pending') }));
+	ok('Cuentas: al entrar B se descarta el estado local que era de A', !stale.on && stale.time === '00:00:00' && stale.pending === null && stale.owner !== String(idA), JSON.stringify(stale));
+	ok('Cuentas: lo pendiente de A no se sube a B', (await total()) === 0);
+	await logout();
+
+	// A vuelve: conserva sus sesiones (la terminada, la pendiente subida y la que estaba en curso).
+	await p.goto(BASE + '/entrar', { waitUntil: 'networkidle0' });
+	await p.type('#f-email', mailA);
+	await p.type('#f-pass', 'secreto1');
+	await click(p, '#auth-form button[type=submit]');
+	await p.waitForSelector('#h-home');
+	await sleep(500);
+	const totalA = await total();
+	ok('Cuentas: A vuelve y conserva sus sesiones sincronizadas (más la pendiente y la que estaba en curso)', totalA === 3 && totalBefore === 2 && (await p.$$('.ritem')).length === 3, `antes ${totalBefore}, ahora ${totalA}`);
+	ok('Cuentas: A vuelve sin relojes en curso (se guardaron al salir)', !(await p.$('.nav-item .live')));
 	await ctx.close();
 }
 

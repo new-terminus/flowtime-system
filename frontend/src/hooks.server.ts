@@ -32,26 +32,32 @@ async function proxy(event: RequestEvent): Promise<Response> {
 	return new Response(res.body, { status: res.status, statusText: res.statusText, headers: out });
 }
 
-type Session = { state: 'in'; start: string } | { state: 'out' } | { state: 'unknown' };
+type Session<T> = { state: 'in'; data: T } | { state: 'out' } | { state: 'unknown' };
 
 /**
- * Comprueba la sesión con el backend (GET /api/settings con la cookie del navegador). Si no hay
- * cookie, ni se pregunta. Si el backend no responde, el estado es "desconocido" y la página se
- * sirve sin redirigir: la app lo resuelve en el navegador.
+ * Comprueba la sesión con el backend (GET a `path` con la cookie del navegador): /api/me para
+ * saber de quién es la página y /api/settings para la "Pantalla al abrir". Si no hay cookie, ni
+ * se pregunta. Si el backend no responde, el estado es "desconocido" y la página se sirve sin
+ * redirigir: la app lo resuelve en el navegador.
  */
-async function session(event: RequestEvent): Promise<Session> {
+async function session<T>(event: RequestEvent, path: string): Promise<Session<T>> {
 	const cookie = event.request.headers.get('cookie');
 	if (!cookie || !event.cookies.get(SESSION_COOKIE)) return { state: 'out' };
 	try {
-		const res = await fetch(new URL('/api/settings', BACKEND_URL), { headers: { cookie, accept: 'application/json' } });
+		const res = await fetch(new URL(path, BACKEND_URL), { headers: { cookie, accept: 'application/json' } });
 		if (res.status === 401) return { state: 'out' };
 		if (!res.ok) return { state: 'unknown' };
-		const s = (await res.json()) as { start_view?: string };
-		return { state: 'in', start: startPath(s.start_view) };
+		return { state: 'in', data: (await res.json()) as T };
 	} catch {
 		return { state: 'unknown' };
 	}
 }
+
+/** Escribe en <meta name="flowtime-user"> el id de la cuenta (vacío si no se sabe). La app lo
+ *  usa para descartar el estado local de otra cuenta antes de restaurar los relojes. */
+const withUser = (id: number | null) => ({
+	transformPageChunk: ({ html }: { html: string }) => html.replace('%flowtime.user%', id === null ? '' : String(id))
+});
 
 const redirect = (location: string) => new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store' } });
 
@@ -70,13 +76,18 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if ((method === 'GET' || method === 'HEAD') && !event.isDataRequest) {
 		const app = isAppPath(pathname);
 		const pub = pathname === '/' || (AUTH_PATHS as readonly string[]).includes(pathname);
-		if (app || pub) {
-			const s = await session(event);
-			if (app && s.state === 'out') return redirect(signInPath(pathname + search));
-			if (pub && s.state === 'in') {
-				return redirect(pathname === '/' ? s.start : (safeNext(searchParams.get('next')) ?? s.start));
+		if (app) {
+			const s = await session<{ id: number }>(event, '/api/me');
+			if (s.state === 'out') return redirect(signInPath(pathname + search));
+			return resolve(event, withUser(s.state === 'in' ? s.data.id : null));
+		}
+		if (pub) {
+			const s = await session<{ start_view?: string }>(event, '/api/settings');
+			if (s.state === 'in') {
+				const start = startPath(s.data.start_view);
+				return redirect(pathname === '/' ? start : (safeNext(searchParams.get('next')) ?? start));
 			}
 		}
 	}
-	return resolve(event);
+	return resolve(event, withUser(null));
 };

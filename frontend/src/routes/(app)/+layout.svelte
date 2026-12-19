@@ -10,13 +10,19 @@
 	import Toasts from '#lib/components/Toasts.svelte';
 	import { notify } from '#lib/notify.svelte.ts';
 	import { app } from '#lib/state/app.svelte.ts';
-	import { nextDue, pomo, restoreTimers, tickTimers } from '#lib/state/timers.svelte.ts';
+	import { nextDue, pomo, resetTimers, restoreTimers, tickTimers } from '#lib/state/timers.svelte.ts';
+	import { claimLocal, pageUser } from '#lib/state/local.ts';
 	import { ui } from '#lib/state/ui.svelte.ts';
 	import { signInPath } from '#lib/routes.ts';
 
 	let { children } = $props();
 
 	onMount(() => {
+		// El estado local es de una cuenta: si la página se sirvió para otra, se descarta antes de
+		// restaurar los relojes (así no se ve ni un instante). Sin conexión no se sabe de quién es
+		// la página guardada y se sigue con lo que haya.
+		const uid = navigator.onLine ? pageUser() : null;
+		if (uid !== null) claimLocal(uid);
 		notify.init();
 		restoreTimers();
 		tickTimers();
@@ -32,6 +38,10 @@
 		document.addEventListener('visibilitychange', onVisible);
 		app.init().then((signedIn) => {
 			if (!signedIn) return goto(signInPath(page.url.pathname + page.url.search), { replaceState: true });
+			if (app.takeDiscarded()) {
+				resetTimers();
+				notify.forget();
+			}
 			notify.flush();
 			pomo.syncLength();
 		});

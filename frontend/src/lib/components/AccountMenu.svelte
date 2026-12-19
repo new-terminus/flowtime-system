@@ -4,6 +4,9 @@
 	import { goto } from '$app/navigation';
 	import Icon from './Icon.svelte';
 	import { app } from '#lib/state/app.svelte.ts';
+	import { resetTimers, saveLiveTimers } from '#lib/state/timers.svelte.ts';
+	import { notify } from '#lib/notify.svelte.ts';
+	import { clearLocal } from '#lib/state/local.ts';
 	import { ui } from '#lib/state/ui.svelte.ts';
 	import { i18n } from '#lib/i18n.svelte.ts';
 
@@ -30,11 +33,18 @@
 		};
 	});
 
-	// Cierra la sesión en el servidor y vuelve a la presentación.
+	// Guarda en la cuenta lo que esté en curso, sube lo pendiente, cierra la sesión en el
+	// servidor, borra el estado local de usuario y vuelve a la presentación.
 	async function logout() {
 		ui.menu = false;
+		await saveLiveTimers();
 		await app.logout();
 		await goto('/', { replaceState: true });
+		// Ya fuera de la app (sus efectos ya no escriben en localStorage): relojes a cero y ni
+		// rastro del estado local de esta cuenta.
+		resetTimers();
+		notify.forget();
+		clearLocal();
 		app.toast(() => i18n.t.loggedOut);
 	}
 </script>

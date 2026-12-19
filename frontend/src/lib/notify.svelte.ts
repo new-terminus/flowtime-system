@@ -8,6 +8,7 @@
 //    sintetizado con Web Audio, sin archivos), repetido 1 a 3 veces. El navegador solo lo deja sonar después de una interacción.
 // Las notificaciones son locales del navegador: no hay servidor push.
 
+import { KEYS } from '#lib/state/local.ts';
 import { goto } from '$app/navigation';
 import { app } from '#lib/state/app.svelte.ts';
 import { flow, pomo, onTimerEvent, type TimerEvent } from '#lib/state/timers.svelte.ts';
@@ -18,7 +19,7 @@ import { i18n } from '#lib/i18n.svelte.ts';
 
 export type Permission = 'granted' | 'denied' | 'default' | 'unsupported';
 
-const FIRED_KEY = 'flowtime.alerts';
+const FIRED_KEY = KEYS.alerts;
 /** Un evento más antiguo que esto (pestaña cerrada o dormida) ya no suena ni sale del sistema. */
 const FRESH_MS = 5 * 60_000;
 
@@ -231,6 +232,11 @@ class Notify {
 		navigator.serviceWorker?.addEventListener('message', (e) => {
 			if (e.data?.type === 'open' && typeof e.data.url === 'string') goto(e.data.url);
 		});
+	}
+
+	/** Olvida los avisos ya dados (al cerrar sesión; su copia en localStorage ya se borró). */
+	forget() {
+		this.#fired = [];
 	}
 
 	refreshPermission() {
