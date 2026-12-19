@@ -8,16 +8,22 @@ import (
 )
 
 type settingsJSON struct {
-	Lang        string `json:"lang"`
-	StartView   string `json:"start_view"`
-	WeekStart   string `json:"week_start"`
-	H12         bool   `json:"h12"`
-	ShowSeconds bool   `json:"show_seconds"`
-	ChainPhases bool   `json:"chain_phases"`
-	Timezone    string `json:"timezone"`
-	PomoWorkMin int32  `json:"pomo_work_min"`
-	PomoRestMin int32  `json:"pomo_rest_min"`
-	PomoCycles  int32  `json:"pomo_cycles"`
+	Lang             string `json:"lang"`
+	StartView        string `json:"start_view"`
+	WeekStart        string `json:"week_start"`
+	H12              bool   `json:"h12"`
+	ShowSeconds      bool   `json:"show_seconds"`
+	ChainPhases      bool   `json:"chain_phases"`
+	Timezone         string `json:"timezone"`
+	PomoWorkMin      int32  `json:"pomo_work_min"`
+	PomoRestMin      int32  `json:"pomo_rest_min"`
+	PomoCycles       int32  `json:"pomo_cycles"`
+	NotifySystem     bool   `json:"notify_system"`
+	NotifySound      bool   `json:"notify_sound"`
+	SoundVolume      int32  `json:"sound_volume"`
+	NotifyPomo       bool   `json:"notify_pomo"`
+	NotifyFlow       bool   `json:"notify_flow"`
+	BreakReminderMin int32  `json:"break_reminder_min"`
 }
 
 func toSettings(s store.Setting) settingsJSON {
@@ -25,6 +31,8 @@ func toSettings(s store.Setting) settingsJSON {
 		Lang: s.Lang, StartView: s.StartView, WeekStart: s.WeekStart, H12: s.H12,
 		ShowSeconds: s.ShowSeconds, ChainPhases: s.ChainPhases, Timezone: s.Timezone,
 		PomoWorkMin: s.PomoWorkMin, PomoRestMin: s.PomoRestMin, PomoCycles: s.PomoCycles,
+		NotifySystem: s.NotifySystem, NotifySound: s.NotifySound, SoundVolume: s.SoundVolume,
+		NotifyPomo: s.NotifyPomo, NotifyFlow: s.NotifyFlow, BreakReminderMin: s.BreakReminderMin,
 	}
 }
 
@@ -45,7 +53,7 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request, u store.Use
 	writeJSON(w, http.StatusOK, toSettings(st))
 }
 
-func oneOf(v string, opts ...string) bool {
+func oneOf[T comparable](v T, opts ...T) bool {
 	for _, o := range opts {
 		if v == o {
 			return true
@@ -54,69 +62,64 @@ func oneOf(v string, opts ...string) bool {
 	return false
 }
 
-func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request, u store.User) {
-	var in struct {
-		Lang        *string `json:"lang"`
-		StartView   *string `json:"start_view"`
-		WeekStart   *string `json:"week_start"`
-		H12         *bool   `json:"h12"`
-		ShowSeconds *bool   `json:"show_seconds"`
-		ChainPhases *bool   `json:"chain_phases"`
-		Timezone    *string `json:"timezone"`
-		PomoWorkMin *int32  `json:"pomo_work_min"`
-		PomoRestMin *int32  `json:"pomo_rest_min"`
-		PomoCycles  *int32  `json:"pomo_cycles"`
-	}
-	if !readJSON(w, r, &in) {
-		return
-	}
-	cur, err := s.q.GetSettings(r.Context(), u.ID)
-	if err != nil {
-		serverError(w, r, err)
-		return
-	}
+// settingsPatch es el cuerpo de PATCH /settings: todos los campos son opcionales.
+type settingsPatch struct {
+	Lang             *string `json:"lang"`
+	StartView        *string `json:"start_view"`
+	WeekStart        *string `json:"week_start"`
+	H12              *bool   `json:"h12"`
+	ShowSeconds      *bool   `json:"show_seconds"`
+	ChainPhases      *bool   `json:"chain_phases"`
+	Timezone         *string `json:"timezone"`
+	PomoWorkMin      *int32  `json:"pomo_work_min"`
+	PomoRestMin      *int32  `json:"pomo_rest_min"`
+	PomoCycles       *int32  `json:"pomo_cycles"`
+	NotifySystem     *bool   `json:"notify_system"`
+	NotifySound      *bool   `json:"notify_sound"`
+	SoundVolume      *int32  `json:"sound_volume"`
+	NotifyPomo       *bool   `json:"notify_pomo"`
+	NotifyFlow       *bool   `json:"notify_flow"`
+	BreakReminderMin *int32  `json:"break_reminder_min"`
+}
+
+// BreakReminders son los minutos permitidos para el recordatorio de pausa (0 = desactivado).
+var breakReminders = []int32{0, 25, 50, 90}
+
+// applySettings valida un cambio parcial sobre los ajustes actuales y devuelve los parámetros
+// de la actualización. Las mismas reglas están en la base como CHECK.
+func applySettings(cur store.Setting, in settingsPatch) (store.UpdateSettingsParams, *fieldErr) {
 	p := store.UpdateSettingsParams{
-		UserID: u.ID, Lang: cur.Lang, StartView: cur.StartView, WeekStart: cur.WeekStart, H12: cur.H12,
+		UserID: cur.UserID, Lang: cur.Lang, StartView: cur.StartView, WeekStart: cur.WeekStart, H12: cur.H12,
 		ShowSeconds: cur.ShowSeconds, ChainPhases: cur.ChainPhases, Timezone: cur.Timezone,
 		PomoWorkMin: cur.PomoWorkMin, PomoRestMin: cur.PomoRestMin, PomoCycles: cur.PomoCycles,
+		NotifySystem: cur.NotifySystem, NotifySound: cur.NotifySound, SoundVolume: cur.SoundVolume,
+		NotifyPomo: cur.NotifyPomo, NotifyFlow: cur.NotifyFlow, BreakReminderMin: cur.BreakReminderMin,
 	}
-	bad := func(code, msg string) { writeError(w, http.StatusBadRequest, code, msg) }
-	if in.Lang != nil {
-		if !oneOf(*in.Lang, "es", "en") {
-			bad("invalid_lang", "Idioma no válido")
-			return
-		}
-		p.Lang = *in.Lang
+	choices := []struct {
+		v    *string
+		dst  *string
+		opts []string
+		code string
+		msg  string
+	}{
+		{in.Lang, &p.Lang, []string{"es", "en"}, "invalid_lang", "Idioma no válido"},
+		{in.StartView, &p.StartView, []string{"home", "flow", "pomo"}, "invalid_start_view", "Pantalla al abrir no válida"},
+		{in.WeekStart, &p.WeekStart, []string{"mon", "sun"}, "invalid_week_start", "Inicio de semana no válido"},
 	}
-	if in.StartView != nil {
-		if !oneOf(*in.StartView, "home", "flow", "pomo") {
-			bad("invalid_start_view", "Pantalla al abrir no válida")
-			return
+	for _, c := range choices {
+		if c.v == nil {
+			continue
 		}
-		p.StartView = *in.StartView
-	}
-	if in.WeekStart != nil {
-		if !oneOf(*in.WeekStart, "mon", "sun") {
-			bad("invalid_week_start", "Inicio de semana no válido")
-			return
+		if !oneOf(*c.v, c.opts...) {
+			return p, &fieldErr{c.code, c.msg}
 		}
-		p.WeekStart = *in.WeekStart
+		*c.dst = *c.v
 	}
 	if in.Timezone != nil {
 		if !validTimezone(*in.Timezone) {
-			bad("invalid_timezone", "Zona horaria no válida")
-			return
+			return p, &fieldErr{"invalid_timezone", "Zona horaria no válida"}
 		}
 		p.Timezone = *in.Timezone
-	}
-	if in.H12 != nil {
-		p.H12 = *in.H12
-	}
-	if in.ShowSeconds != nil {
-		p.ShowSeconds = *in.ShowSeconds
-	}
-	if in.ChainPhases != nil {
-		p.ChainPhases = *in.ChainPhases
 	}
 	ranges := []struct {
 		v        *int32
@@ -128,16 +131,53 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request, u store.U
 		{in.PomoWorkMin, &p.PomoWorkMin, 5, 120, "pomo_work_range", "El trabajo de Pomodoro debe estar entre 5 y 120 min"},
 		{in.PomoRestMin, &p.PomoRestMin, 1, 30, "pomo_rest_range", "El descanso de Pomodoro debe estar entre 1 y 30 min"},
 		{in.PomoCycles, &p.PomoCycles, 1, 8, "pomo_cycles_range", "Los ciclos deben estar entre 1 y 8"},
+		{in.SoundVolume, &p.SoundVolume, 0, 100, "sound_volume_range", "El volumen debe estar entre 0 y 100"},
 	}
 	for _, rg := range ranges {
 		if rg.v == nil {
 			continue
 		}
 		if *rg.v < rg.min || *rg.v > rg.max {
-			bad(rg.code, rg.msg)
-			return
+			return p, &fieldErr{rg.code, rg.msg}
 		}
 		*rg.dst = *rg.v
+	}
+	if in.BreakReminderMin != nil {
+		if !oneOf(*in.BreakReminderMin, breakReminders...) {
+			return p, &fieldErr{"invalid_break_reminder", "El recordatorio de pausa debe ser 0, 25, 50 o 90 min"}
+		}
+		p.BreakReminderMin = *in.BreakReminderMin
+	}
+	flags := []struct {
+		v   *bool
+		dst *bool
+	}{
+		{in.H12, &p.H12}, {in.ShowSeconds, &p.ShowSeconds}, {in.ChainPhases, &p.ChainPhases},
+		{in.NotifySystem, &p.NotifySystem}, {in.NotifySound, &p.NotifySound},
+		{in.NotifyPomo, &p.NotifyPomo}, {in.NotifyFlow, &p.NotifyFlow},
+	}
+	for _, f := range flags {
+		if f.v != nil {
+			*f.dst = *f.v
+		}
+	}
+	return p, nil
+}
+
+func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request, u store.User) {
+	var in settingsPatch
+	if !readJSON(w, r, &in) {
+		return
+	}
+	cur, err := s.q.GetSettings(r.Context(), u.ID)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	p, ferr := applySettings(cur, in)
+	if ferr != nil {
+		badRequest(w, ferr)
+		return
 	}
 	st, err := s.q.UpdateSettings(r.Context(), p)
 	if err != nil {

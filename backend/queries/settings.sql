@@ -17,6 +17,12 @@ UPDATE settings SET
     timezone = $8,
     pomo_work_min = $9,
     pomo_rest_min = $10,
-    pomo_cycles = $11
+    pomo_cycles = $11,
+    notify_system = $12,
+    notify_sound = $13,
+    sound_volume = $14,
+    notify_pomo = $15,
+    notify_flow = $16,
+    break_reminder_min = $17
 WHERE user_id = $1
 RETURNING *;

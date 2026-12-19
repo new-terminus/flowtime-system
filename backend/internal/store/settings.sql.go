@@ -12,7 +12,7 @@ import (
 const createSettings = `-- name: CreateSettings :one
 INSERT INTO settings (user_id, timezone)
 VALUES ($1, $2)
-RETURNING user_id, lang, start_view, week_start, h12, show_seconds, chain_phases, timezone, pomo_work_min, pomo_rest_min, pomo_cycles
+RETURNING user_id, lang, start_view, week_start, h12, show_seconds, chain_phases, timezone, pomo_work_min, pomo_rest_min, pomo_cycles, notify_system, notify_sound, sound_volume, notify_pomo, notify_flow, break_reminder_min
 `
 
 type CreateSettingsParams struct {
@@ -35,12 +35,18 @@ func (q *Queries) CreateSettings(ctx context.Context, arg CreateSettingsParams) 
 		&i.PomoWorkMin,
 		&i.PomoRestMin,
 		&i.PomoCycles,
+		&i.NotifySystem,
+		&i.NotifySound,
+		&i.SoundVolume,
+		&i.NotifyPomo,
+		&i.NotifyFlow,
+		&i.BreakReminderMin,
 	)
 	return i, err
 }
 
 const getSettings = `-- name: GetSettings :one
-SELECT user_id, lang, start_view, week_start, h12, show_seconds, chain_phases, timezone, pomo_work_min, pomo_rest_min, pomo_cycles FROM settings WHERE user_id = $1
+SELECT user_id, lang, start_view, week_start, h12, show_seconds, chain_phases, timezone, pomo_work_min, pomo_rest_min, pomo_cycles, notify_system, notify_sound, sound_volume, notify_pomo, notify_flow, break_reminder_min FROM settings WHERE user_id = $1
 `
 
 func (q *Queries) GetSettings(ctx context.Context, userID int64) (Setting, error) {
@@ -58,6 +64,12 @@ func (q *Queries) GetSettings(ctx context.Context, userID int64) (Setting, error
 		&i.PomoWorkMin,
 		&i.PomoRestMin,
 		&i.PomoCycles,
+		&i.NotifySystem,
+		&i.NotifySound,
+		&i.SoundVolume,
+		&i.NotifyPomo,
+		&i.NotifyFlow,
+		&i.BreakReminderMin,
 	)
 	return i, err
 }
@@ -73,23 +85,35 @@ UPDATE settings SET
     timezone = $8,
     pomo_work_min = $9,
     pomo_rest_min = $10,
-    pomo_cycles = $11
+    pomo_cycles = $11,
+    notify_system = $12,
+    notify_sound = $13,
+    sound_volume = $14,
+    notify_pomo = $15,
+    notify_flow = $16,
+    break_reminder_min = $17
 WHERE user_id = $1
-RETURNING user_id, lang, start_view, week_start, h12, show_seconds, chain_phases, timezone, pomo_work_min, pomo_rest_min, pomo_cycles
+RETURNING user_id, lang, start_view, week_start, h12, show_seconds, chain_phases, timezone, pomo_work_min, pomo_rest_min, pomo_cycles, notify_system, notify_sound, sound_volume, notify_pomo, notify_flow, break_reminder_min
 `
 
 type UpdateSettingsParams struct {
-	UserID      int64
-	Lang        string
-	StartView   string
-	WeekStart   string
-	H12         bool
-	ShowSeconds bool
-	ChainPhases bool
-	Timezone    string
-	PomoWorkMin int32
-	PomoRestMin int32
-	PomoCycles  int32
+	UserID           int64
+	Lang             string
+	StartView        string
+	WeekStart        string
+	H12              bool
+	ShowSeconds      bool
+	ChainPhases      bool
+	Timezone         string
+	PomoWorkMin      int32
+	PomoRestMin      int32
+	PomoCycles       int32
+	NotifySystem     bool
+	NotifySound      bool
+	SoundVolume      int32
+	NotifyPomo       bool
+	NotifyFlow       bool
+	BreakReminderMin int32
 }
 
 func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) (Setting, error) {
@@ -105,6 +129,12 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		arg.PomoWorkMin,
 		arg.PomoRestMin,
 		arg.PomoCycles,
+		arg.NotifySystem,
+		arg.NotifySound,
+		arg.SoundVolume,
+		arg.NotifyPomo,
+		arg.NotifyFlow,
+		arg.BreakReminderMin,
 	)
 	var i Setting
 	err := row.Scan(
@@ -119,6 +149,12 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		&i.PomoWorkMin,
 		&i.PomoRestMin,
 		&i.PomoCycles,
+		&i.NotifySystem,
+		&i.NotifySound,
+		&i.SoundVolume,
+		&i.NotifyPomo,
+		&i.NotifyFlow,
+		&i.BreakReminderMin,
 	)
 	return i, err
 }

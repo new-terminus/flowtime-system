@@ -29,17 +29,23 @@ type Session struct {
 }
 
 type Setting struct {
-	UserID      int64
-	Lang        string
-	StartView   string
-	WeekStart   string
-	H12         bool
-	ShowSeconds bool
-	ChainPhases bool
-	Timezone    string
-	PomoWorkMin int32
-	PomoRestMin int32
-	PomoCycles  int32
+	UserID           int64
+	Lang             string
+	StartView        string
+	WeekStart        string
+	H12              bool
+	ShowSeconds      bool
+	ChainPhases      bool
+	Timezone         string
+	PomoWorkMin      int32
+	PomoRestMin      int32
+	PomoCycles       int32
+	NotifySystem     bool
+	NotifySound      bool
+	SoundVolume      int32
+	NotifyPomo       bool
+	NotifyFlow       bool
+	BreakReminderMin int32
 }
 
 type User struct {

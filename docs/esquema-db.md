@@ -49,6 +49,12 @@ Una fila por usuario, creada al registrarse.
 | `pomo_work_min` | `integer` | `25`        | 5 a 120                       |
 | `pomo_rest_min` | `integer` | `5`         | 1 a 30                        |
 | `pomo_cycles`   | `integer` | `4`         | 1 a 8                         |
+| `notify_system` | `boolean` | `false`     | Notificaciones del navegador (requieren permiso) |
+| `notify_sound`  | `boolean` | `true`      | Tono al terminar una fase     |
+| `sound_volume`  | `integer` | `60`        | 0 a 100                       |
+| `notify_pomo`   | `boolean` | `true`      | Avisos de fin de fase de Pomodoro |
+| `notify_flow`   | `boolean` | `true`      | Aviso de descanso sugerido de Flowtime |
+| `break_reminder_min` | `integer` | `0`    | Recordatorio de pausa: 0 (desactivado), 25, 50 o 90 |
 
 ## `flow_pairs`
 
@@ -91,3 +97,4 @@ de `started_at` en la zona horaria de `settings.timezone`.
 |---------|-------------------------------|-----------------------------------------------------------|
 | 1       | `00001_esquema_inicial.sql`   | Tablas, índices y restricciones                           |
 | 2       | `00002_idiomas_es_en.sql`     | Pasa a `es` los idiomas `pt` y `ca` y limita `settings.lang` a `es` o `en` (CHECK `settings_lang_check`) |
+| 3       | `00003_notificaciones.sql`    | Columnas de notificaciones en `settings` con sus CHECK (`settings_sound_volume_check`, `settings_break_reminder_check`) |
