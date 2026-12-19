@@ -28,7 +28,9 @@ export const DEFAULT_SETTINGS: Settings = {
 	sound_volume: 60,
 	notify_pomo: true,
 	notify_flow: true,
-	break_reminder_min: 0
+	break_reminder_min: 0,
+	sound_tone: 'bell',
+	sound_repeat: 1
 };
 
 const DEFAULT_PAIRS: Pair[] = [
@@ -287,17 +289,34 @@ class App {
 
 	// ---------- Ajustes ----------
 
-	async updateSettings(patch: Partial<Settings>) {
+	#settingsQueue: Promise<unknown> = Promise.resolve();
+	#settingsSeq = 0;
+
+	/**
+	 * Cambio parcial de ajustes: se ve al instante y se guarda en la cuenta. Los cambios seguidos
+	 * (varios selectores tocados en poco tiempo) se envían en orden, uno tras otro, y solo la
+	 * respuesta del último se aplica, para que una respuesta antigua no deshaga uno más nuevo.
+	 */
+	updateSettings(patch: Partial<Settings>) {
 		const prev = this.settings;
 		this.settings = { ...prev, ...patch };
-		if (!this.user) return this.#saveLocal();
-		try {
-			this.settings = await api.updateSettings(patch);
-			if (patch.week_start && patch.week_start !== prev.week_start) await this.refreshWeek();
-		} catch (e) {
-			this.settings = prev;
-			this.#handle(e);
-		}
+		if (!this.user) return Promise.resolve(this.#saveLocal());
+		const seq = ++this.#settingsSeq;
+		const run = async () => {
+			try {
+				const saved = await api.updateSettings(patch);
+				if (seq === this.#settingsSeq) this.settings = saved;
+				if (patch.week_start && patch.week_start !== prev.week_start) await this.refreshWeek();
+			} catch (e) {
+				// Solo se deshace lo que pedía este cambio.
+				const undo = Object.fromEntries(Object.keys(patch).map((k) => [k, prev[k as keyof Settings]]));
+				this.settings = { ...this.settings, ...undo };
+				this.#handle(e);
+			}
+		};
+		const done = this.#settingsQueue.then(run);
+		this.#settingsQueue = done;
+		return done;
 	}
 
 	// ---------- Pares ----------

@@ -38,7 +38,15 @@ export interface Settings {
 	notify_flow: boolean;
 	/** Recordatorio de pausa en Flowtime: 0 (desactivado), 25, 50 o 90 min. */
 	break_reminder_min: 0 | 25 | 50 | 90;
+	/** Tono de todos los avisos. */
+	sound_tone: Tone;
+	/** Veces que suena el tono: 1 a 3. */
+	sound_repeat: 1 | 2 | 3;
 }
+
+/** Tonos sintetizados con Web Audio (ver notify.svelte.ts), en el orden del selector. */
+export const TONES = ['bell', 'soft', 'digital', 'wood', 'glass', 'gong', 'bubble', 'harp', 'marimba', 'pulse', 'breeze', 'zen'] as const;
+export type Tone = (typeof TONES)[number];
 
 export interface Pair {
 	id: number;

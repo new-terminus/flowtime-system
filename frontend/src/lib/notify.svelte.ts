@@ -4,8 +4,8 @@
 // 2. Del sistema: Notification API, solo si la pestaña no está visible y hay permiso. Con el
 //    service worker activo se usa registration.showNotification; al hacer clic se enfoca la
 //    pestaña y se abre el módulo correspondiente.
-// 3. Sonido: un tono corto generado con Web Audio (sin archivos), que el navegador solo deja
-//    sonar después de una interacción del usuario.
+// 3. Sonido: el tono elegido en Configuración, el mismo para todos los avisos (catálogo
+//    sintetizado con Web Audio, sin archivos), repetido 1 a 3 veces. El navegador solo lo deja sonar después de una interacción.
 // Las notificaciones son locales del navegador: no hay servidor push.
 
 import { goto } from '$app/navigation';
@@ -13,6 +13,7 @@ import { app } from '#lib/state/app.svelte.ts';
 import { flow, pomo, onTimerEvent, type TimerEvent } from '#lib/state/timers.svelte.ts';
 import { toasts, type ToastAction } from '#lib/state/toasts.svelte.ts';
 import { durMin, durMs } from '#lib/format.ts';
+import type { Tone } from '#lib/api.ts';
 import { i18n } from '#lib/i18n.svelte.ts';
 
 export type Permission = 'granted' | 'denied' | 'default' | 'unsupported';
@@ -31,9 +32,135 @@ const URL_OF: Record<TimerEvent['type'], string> = {
 
 // ---------- Sonido (Web Audio) ----------
 
-type Tone = 'up' | 'down' | 'done';
-/** Notas (Hz) de cada tono: subir al empezar el descanso, bajar al volver al foco. */
-const NOTES: Record<Tone, number[]> = { up: [660, 990], down: [990, 660], done: [660, 830, 990] };
+interface Voice {
+	/** Frecuencia en Hz y, si se indica, a la que baja al apagarse. */
+	f: number;
+	to?: number;
+	type?: OscillatorType;
+	/** Retraso desde el inicio del tono, ataque y caída en segundos. */
+	at?: number;
+	attack?: number;
+	decay: number;
+	level?: number;
+}
+
+/** Un oscilador con envolvente exponencial: la pieza con la que se arman todos los tonos. */
+function partial(ctx: AudioContext, out: AudioNode, t: number, p: Voice) {
+	const start = t + (p.at ?? 0);
+	const attack = p.attack ?? 0.005;
+	const osc = ctx.createOscillator();
+	const gain = ctx.createGain();
+	osc.type = p.type ?? 'sine';
+	osc.frequency.setValueAtTime(p.f, start);
+	if (p.to) osc.frequency.exponentialRampToValueAtTime(p.to, start + p.decay);
+	gain.gain.setValueAtTime(0.0001, start);
+	gain.gain.exponentialRampToValueAtTime(p.level ?? 1, start + attack);
+	gain.gain.exponentialRampToValueAtTime(0.0001, start + p.decay);
+	osc.connect(gain).connect(out);
+	osc.start(start);
+	osc.stop(start + p.decay + 0.05);
+}
+
+/** Parciales de un golpe: [múltiplo de la fundamental, nivel, caída]. */
+const strike = (f: number, parts: [number, number, number][], extra: Omit<Voice, 'f' | 'decay'> = {}): Voice[] =>
+	parts.map(([m, level, decay]) => ({ ...extra, f: f * m, to: extra.to ? f * m * extra.to : undefined, level, decay }));
+
+/**
+ * Catálogo de tonos, todos de menos de 2 s y sintetizados (sin archivos):
+ * - Campana: golpe en sol5 con parciales inarmónicos y caída larga.
+ * - Suave: dos notas triangulares (do–mi) con ataque lento.
+ * - Digital: tres pitidos cuadrados, cortos y agudos.
+ * - Madera: dos golpes secos que bajan de tono, como un bloque de madera.
+ * - Cristal: arpegio muy agudo (sol6–do7–mi7) con brillo.
+ * - Gong: golpe grave con parciales inarmónicos y una caída lenta que baja un poco.
+ * - Burbuja: dos "plops" que suben de tono muy deprisa.
+ * - Arpa: arpegio rápido de cinco notas (do mayor) pulsadas.
+ * - Marimba: dos notas de láminas, con su parcial de 4× y caída corta.
+ * - Pulso: cuatro latidos graves y suaves, cada uno algo más flojo.
+ * - Brisa: una nota que sube despacio, con ataque lento, como un soplo.
+ * - Zen: cuenco tibetano; dos fundamentales casi iguales que baten y parciales altos.
+ */
+const TONE_DEFS: Record<Tone, { dur: number; parts: Voice[] }> = {
+	bell: {
+		dur: 1.5,
+		parts: strike(784, [[1, 1, 1.45], [2, 0.45, 1.1], [2.76, 0.3, 0.8], [5.4, 0.12, 0.4]])
+	},
+	soft: {
+		dur: 1.2,
+		parts: [
+			{ f: 523.25, type: 'triangle', attack: 0.09, decay: 0.9, level: 0.8 },
+			{ f: 659.25, type: 'triangle', at: 0.24, attack: 0.09, decay: 0.95, level: 0.75 }
+		]
+	},
+	digital: {
+		dur: 0.42,
+		parts: [0, 0.13, 0.26].map((at) => ({ f: 1568, type: 'square' as const, at, attack: 0.003, decay: 0.08, level: 0.3 }))
+	},
+	wood: {
+		dur: 0.32,
+		parts: [
+			{ f: 820, to: 520, attack: 0.002, decay: 0.1, level: 1 },
+			{ f: 1640, type: 'triangle', attack: 0.002, decay: 0.04, level: 0.3 },
+			{ f: 1000, to: 620, at: 0.15, attack: 0.002, decay: 0.1, level: 0.9 },
+			{ f: 2000, type: 'triangle', at: 0.15, attack: 0.002, decay: 0.04, level: 0.25 }
+		]
+	},
+	glass: {
+		dur: 1.35,
+		parts: [1568, 2093, 2637].flatMap((f, i) => [
+			{ f, at: i * 0.09, attack: 0.003, decay: 1.05, level: 0.55 },
+			{ f: f * 2.01, at: i * 0.09, attack: 0.003, decay: 0.4, level: 0.15 }
+		])
+	},
+	gong: {
+		dur: 1.9,
+		parts: strike(98, [[1, 1, 1.85], [1.48, 0.6, 1.6], [2.09, 0.5, 1.35], [2.56, 0.4, 1.1], [3.9, 0.25, 0.75], [5.3, 0.12, 0.5]], {
+			attack: 0.03,
+			to: 0.985
+		})
+	},
+	bubble: {
+		dur: 0.36,
+		parts: [
+			{ f: 380, to: 1150, attack: 0.004, decay: 0.13, level: 0.9 },
+			{ f: 520, to: 1560, at: 0.17, attack: 0.004, decay: 0.13, level: 0.75 }
+		]
+	},
+	harp: {
+		dur: 1.1,
+		parts: [523.25, 659.25, 783.99, 1046.5, 1318.5].map((f, i) => ({ f, type: 'triangle' as const, at: i * 0.06, attack: 0.003, decay: 0.75, level: 0.55 }))
+	},
+	marimba: {
+		dur: 0.6,
+		parts: [783.99, 1046.5].flatMap((f, i) => [
+			{ f, at: i * 0.16, attack: 0.002, decay: 0.38, level: 0.9 },
+			{ f: f * 3.93, at: i * 0.16, attack: 0.002, decay: 0.08, level: 0.25 }
+		])
+	},
+	pulse: {
+		dur: 0.9,
+		parts: [0, 0.22, 0.44, 0.66].map((at, i) => ({ f: 330, type: 'triangle' as const, at, attack: 0.03, decay: 0.18, level: 0.9 - i * 0.18 }))
+	},
+	breeze: {
+		dur: 1.5,
+		parts: [
+			{ f: 587.33, to: 880, attack: 0.35, decay: 1.4, level: 0.6 },
+			{ f: 880, to: 1318.5, attack: 0.45, decay: 1.2, level: 0.18 }
+		]
+	},
+	zen: {
+		dur: 1.95,
+		parts: [
+			{ f: 432, attack: 0.02, decay: 1.9, level: 0.6 },
+			{ f: 434.5, attack: 0.02, decay: 1.9, level: 0.5 },
+			{ f: 432 * 2.71, attack: 0.02, decay: 1.3, level: 0.22 },
+			{ f: 432 * 5.1, attack: 0.02, decay: 0.7, level: 0.08 }
+		]
+	}
+};
+
+/** Pausa entre repeticiones del tono. */
+const REPEAT_GAP = 0.25;
 
 class Sound {
 	#ctx: AudioContext | null = null;
@@ -48,25 +175,24 @@ class Sound {
 		}
 	}
 
-	play(tone: Tone = 'up', volume = app.settings.sound_volume) {
+	/** Toca un tono `times` veces seguidas. Devuelve si ha sonado. */
+	play(tone: Tone = app.settings.sound_tone, times: number = app.settings.sound_repeat, volume = app.settings.sound_volume): boolean {
 		const ctx = this.#ctx;
 		// Sin una interacción previa el contexto no existe o está suspendido: no se fuerza.
-		if (!ctx || ctx.state !== 'running' || volume <= 0) return;
-		const peak = 0.25 * (volume / 100) ** 2;
+		if (!ctx || ctx.state !== 'running' || volume <= 0) return false;
+		// Un tono desconocido (p. ej. de una versión más nueva guardada en el navegador) suena como Campana.
+		const def = TONE_DEFS[tone] ?? TONE_DEFS.bell;
+		const master = ctx.createGain();
+		master.gain.value = 0.3 * (volume / 100) ** 2;
+		master.connect(ctx.destination);
 		const t0 = ctx.currentTime + 0.02;
-		NOTES[tone].forEach((f, i) => {
-			const start = t0 + i * 0.16;
-			const osc = ctx.createOscillator();
-			const gain = ctx.createGain();
-			osc.type = 'sine';
-			osc.frequency.value = f;
-			gain.gain.setValueAtTime(0.0001, start);
-			gain.gain.exponentialRampToValueAtTime(peak, start + 0.015);
-			gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.32);
-			osc.connect(gain).connect(ctx.destination);
-			osc.start(start);
-			osc.stop(start + 0.34);
-		});
+		for (let i = 0; i < times; i++) {
+			const t = t0 + i * (def.dur + REPEAT_GAP);
+			def.parts.forEach((p) => partial(ctx, master, t, p));
+		}
+		// Para quien quiera saber qué ha sonado (las pruebas de punta a punta lo escuchan).
+		dispatchEvent(new CustomEvent('flowtime:sound', { detail: { tone, times, volume } }));
+		return true;
 	}
 }
 
@@ -163,11 +289,11 @@ class Notify {
 			actions: a.actions
 		});
 		if (!fresh) return;
-		if (s.notify_sound) this.sound.play(a.tone);
+		if (s.notify_sound) this.sound.play(s.sound_tone, s.sound_repeat);
 		if (s.notify_system) void this.system(a.title(), a.msg(), URL_OF[e.type], e.type);
 	}
 
-	/** Textos, icono, tono y acciones de cada evento. */
+	/** Textos, icono y acciones de cada evento. */
 	#alert(e: TimerEvent) {
 		const t = () => i18n.t;
 		const stillRest = () => pomo.phase === 'rest' && !pomo.done;
@@ -182,7 +308,6 @@ class Notify {
 				const running = pomo.running;
 				return {
 					icon: 'rest',
-					tone: 'up' as Tone,
 					title: () => t().focusEnded,
 					msg: () => (running ? t().restStarts : t().restNow),
 					actions: running
@@ -197,7 +322,6 @@ class Notify {
 				const running = pomo.running;
 				return {
 					icon: 'work',
-					tone: 'down' as Tone,
 					title: () => t().restEnded,
 					msg: () => (running ? t().focusStarts : t().focusNow),
 					actions: running ? [] : [act(() => t().startFocus, () => stillWork() && !pomo.running, () => pomo.play(), true)]
@@ -206,7 +330,6 @@ class Notify {
 			case 'pomoComplete':
 				return {
 					icon: 'check',
-					tone: 'done' as Tone,
 					title: () => t().cycleDone,
 					msg: () => t().pomoDone(durMs(e.value)),
 					actions: []
@@ -214,7 +337,6 @@ class Notify {
 			case 'flowRest':
 				return {
 					icon: 'rest',
-					tone: 'down' as Tone,
 					title: () => t().flowRestDone(durMin(e.value)),
 					msg: () => t().flowRestBody,
 					actions: [act(() => t().backToWork, () => flow.active === 'rest', () => flow.toggle('work'), true)]
@@ -222,7 +344,6 @@ class Notify {
 			case 'flowReminder':
 				return {
 					icon: 'clock',
-					tone: 'up' as Tone,
 					title: () => t().reminderTitle(durMin(e.value)),
 					msg: () => t().reminderBody,
 					actions: [act(() => t().startRest, () => flow.active === 'work', () => flow.toggle('rest'), true)]
@@ -257,10 +378,13 @@ class Notify {
 		}
 	}
 
-	/** Botón Probar de Configuración: es una interacción, así que el audio queda activado. */
-	async test(volume = app.settings.sound_volume) {
+	/**
+	 * Vista previa desde Configuración (botón Probar y al elegir un tono): es una interacción,
+	 * así que el audio queda activado.
+	 */
+	async preview(tone: Tone, times: number = 1, volume = app.settings.sound_volume) {
 		await this.sound.unlock();
-		this.sound.play('up', volume);
+		this.sound.play(tone, times, volume);
 	}
 }
 

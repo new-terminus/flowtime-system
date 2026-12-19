@@ -280,6 +280,11 @@ form.add { display:grid; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-
 .vol input:disabled { opacity:.4; cursor:default }
 .vol input:focus-visible { outline:2px solid #bda4f8; outline-offset:2px }
 .vol output { min-width:3ch; color:#b7aac9; font-size:var(--fs-small); font-variant-numeric:tabular-nums; text-align:right }
+/* Opciones de Sonido (tono, repeticiones y volumen): solo se muestran con Sonido activado,
+   como filas con sangría bajo su interruptor */
+.sounds { padding-left:calc(1.6rem + var(--s-3)); animation:sounds-in .2s var(--ease) both }
+@keyframes sounds-in { from { opacity:0; translate:0 -4px } }
+.tone-pick { display:flex; flex:none; align-items:center; gap:var(--s-2) }
 .seg { display:inline-flex; flex:none; padding:2px; border:1px solid #2c2236; border-radius:.8rem; background:#100e13 }
 .seg button { padding:var(--s-1) var(--s-3); border:0; border-radius:.6rem; background:none; color:#b7aac9; font-size:var(--fs-small); font-weight:var(--fw-strong); cursor:pointer; transition:background .15s,color .15s }
 .seg button[aria-checked="true"],.seg button[aria-selected="true"] { background:#7019e9; color:#fff }
@@ -364,7 +369,7 @@ form.add { display:grid; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*) { animation:none !important }
   .no-vt .view { animation:none }
   .nav-ind,.ready .arc { transition:none }
-  .toast { animation:none }
+  .toast,.sounds { animation:none }
 }
 
 /* Adaptación al ancho */

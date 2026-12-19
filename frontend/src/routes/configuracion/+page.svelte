@@ -4,7 +4,7 @@
 	import { app } from '#lib/state/app.svelte.ts';
 	import { ui } from '#lib/state/ui.svelte.ts';
 	import { okEmail } from '#lib/format.ts';
-	import { ApiError, type Settings } from '#lib/api.ts';
+	import { ApiError, TONES, type Settings, type Tone } from '#lib/api.ts';
 	import { errorText, i18n, LANG_NAMES, LANGS, type Lang } from '#lib/i18n.svelte.ts';
 	import { notify } from '#lib/notify.svelte.ts';
 
@@ -112,6 +112,17 @@
 	$effect.pre(() => {
 		vol = app.settings.sound_volume;
 	});
+
+	// Sonido: un tono para todos los avisos, repeticiones y volumen (solo con Sonido activado).
+	const REPEATS = [1, 2, 3] as const;
+	const soundOn = $derived(app.settings.notify_sound);
+	const toneName = $derived(t.tones[app.settings.sound_tone] ?? t.tones.bell);
+
+	function setTone(v: Tone) {
+		set('sound_tone', v);
+		// Al elegir un tono se escucha una vez, como en cualquier selector de sonidos.
+		void notify.preview(v, 1, vol);
+	}
 
 	// El permiso se pide aquí, al activar la opción, nunca al cargar la app.
 	async function toggleSystem(e: Event & { currentTarget: HTMLInputElement }) {
@@ -317,24 +328,43 @@
 				<label class="row-l" for="n-sound"><Icon name="vol" /><span>{t.sound}<small>{t.soundHint}</small></span></label>
 				<input type="checkbox" role="switch" class="switch" id="n-sound" checked={app.settings.notify_sound} onchange={(e) => set('notify_sound', e.currentTarget.checked)} />
 			</div>
-			<div class="row">
-				<label class="row-l" for="n-vol"><Icon name="wave" />{t.volume}</label>
-				<span class="vol">
-					<input
-						type="range"
-						id="n-vol"
-						min="0"
-						max="100"
-						step="5"
-						bind:value={vol}
-						disabled={!app.settings.notify_sound}
-						style:--v="{vol}%"
-						onchange={() => set('sound_volume', vol)}
-					/>
-					<output for="n-vol">{vol}</output>
-					<button type="button" class="btn" id="n-test" disabled={!app.settings.notify_sound} onclick={() => notify.test(vol)}>{t.test}</button>
-				</span>
-			</div>
+			{#if soundOn}
+				<div class="sounds" id="n-sounds">
+					<div class="row">
+						<label class="row-l" for="n-tone"><Icon name="bell" /><span>{t.tone}<small>{t.toneHint}</small></span></label>
+						<span class="tone-pick">
+							<span class="sel">
+								<select id="n-tone" value={app.settings.sound_tone} onchange={(e) => setTone(e.currentTarget.value as Tone)}>
+									{#each TONES as v (v)}<option value={v}>{t.tones[v]}</option>{/each}
+								</select>
+								<Icon name="chev" />
+							</span>
+							<button
+								type="button"
+								class="btn"
+								id="n-test"
+								title={t.testTone(toneName, app.settings.sound_repeat)}
+								onclick={() => notify.preview(app.settings.sound_tone, app.settings.sound_repeat, vol)}><Icon name="play" />{t.test}</button
+							>
+						</span>
+					</div>
+					<div class="row">
+						<span class="row-l" id="n-repeat-l"><Icon name="cycle" />{t.repeat}</span>
+						<div class="seg" role="radiogroup" aria-labelledby="n-repeat-l" id="n-repeat">
+							{#each REPEATS as r (r)}
+								<button type="button" role="radio" aria-checked={app.settings.sound_repeat === r} aria-label={t.times(r)} title={t.times(r)} onclick={() => set('sound_repeat', r)}>{r}×</button>
+							{/each}
+						</div>
+					</div>
+					<div class="row">
+						<label class="row-l" for="n-vol"><Icon name="wave" />{t.volume}</label>
+						<span class="vol">
+							<input type="range" id="n-vol" min="0" max="100" step="5" bind:value={vol} style:--v="{vol}%" onchange={() => set('sound_volume', vol)} />
+							<output for="n-vol">{vol}</output>
+						</span>
+					</div>
+				</div>
+			{/if}
 			<label class="row">
 				<span class="row-l"><Icon name="pomo" /><span>{t.pomoAlerts}<small>{t.pomoAlertsHint}</small></span></span>
 				<input type="checkbox" role="switch" class="switch" id="n-pomo" checked={app.settings.notify_pomo} onchange={(e) => set('notify_pomo', e.currentTarget.checked)} />

@@ -239,12 +239,18 @@ curl -b c.txt "$B/sessions/export?lang=en"
     habilitarlo) o no soportado. Con el service worker activo se usa
     `registration.showNotification` y, al hacer clic, el service worker enfoca la pestaña y le
     pide abrir el módulo (Pomodoro o Flowtime). No hay push ni servidor: son locales.
-  - Sonido: un tono corto con Web Audio (osciladores, sin archivos). El contexto de audio se
-    activa con la primera interacción (el navegador no deja sonar antes); el volumen y el botón
-    Probar están en Configuración.
-  - Configuración › Notificaciones: sistema (desactivado por defecto), sonido y volumen,
-    avisos de Pomodoro, aviso de descanso de Flowtime y recordatorio de pausa (desactivado,
-    25, 50 o 90 min). Se guardan en `settings` (o en el navegador sin sesión).
+  - Sonido: un solo tono para todos los avisos, elegido entre 12 (Campana, por defecto; Suave,
+    Digital, Madera, Cristal, Gong, Burbuja, Arpa, Marimba, Pulso, Brisa y Zen), todos de menos
+    de 2 s y sintetizados con Web Audio (osciladores con envolvente, sin archivos ni
+    librerías), y repetido 1, 2 o 3 veces. El contexto de audio se activa con la primera
+    interacción (el navegador no deja sonar antes). Cada vez que suena, la app emite en
+    `window` el evento `flowtime:sound` (`{tone, times, volume}`), que usan las pruebas.
+  - Configuración › Notificaciones: sistema (desactivado por defecto), sonido, avisos de
+    Pomodoro, aviso de descanso de Flowtime y recordatorio de pausa (desactivado, 25, 50 o
+    90 min). Con Sonido activado aparecen debajo, con sangría, el tono (al elegirlo se escucha
+    una vez; Probar lo toca con las repeticiones y el volumen elegidos), las repeticiones y el
+    volumen; con Sonido apagado se ocultan. Se guardan en `settings` (o en el navegador sin
+    sesión). Los cambios seguidos se envían en orden y solo se aplica la respuesta del último.
 - PWA: `static/manifest.webmanifest`, iconos y service worker (no guarda en caché `/api`).
 
 Desarrollo sin Docker (necesita Node 24 y el backend en marcha en el puerto 8095):
@@ -286,6 +292,13 @@ cd frontend && npm install && npm run dev
   `localStorage`), con `aria-live="assertive"`, sus acciones, la notificación del sistema con la
   pestaña oculta y que no se repite al recargar. `Notification`, `showNotification` y
   `document.visibilityState` se simulan en la página (capturas `70-…`).
+  Por último, en Configuración con scroll hasta el final a 1440×800, 1920×1080 y 400×820,
+  comprueba que la barra lateral cubre de 0 al alto de la ventana, que Mi cuenta sigue visible
+  abajo y que solo hay una barra de scroll; y las opciones de sonido: selector único con los 12
+  tonos y Campana por defecto, Probar, repeticiones, persistencia tras recargar y en la API
+  (también con cambios seguidos), validación, que se ocultan con Sonido apagado, las cadenas en
+  inglés y que en un fin de foco y un aviso de Flowtime reales suena el tono elegido con sus
+  repeticiones, y nada sin una interacción previa. `AudioContext` se simula (capturas `80-…`).
 - Capturas de diseño: `node capturas.mjs ../../artifacts/capturas <etiqueta>` deja las cuatro
   pantallas a 1920×1080, 1366×768 y 400×820 con la cuenta de ejemplo y sesiones en curso
   (`60-<etiqueta>-…`; `PREFIJO=70 TAMANOS=1920x1080,1440x900,1280x800,390x844` cambia el prefijo
@@ -294,7 +307,7 @@ cd frontend && npm install && npm run dev
 - Backend: `internal/api/week_test.go` prueba la semana con hoy en domingo, lunes y sábado para
   los dos inicios de semana, y el cambio de día según la zona horaria;
   `internal/api/settings_test.go`, la validación de `PATCH /settings` (cambios parciales,
-  rangos, recordatorio solo 0/25/50/90).
+  rangos, recordatorio solo 0/25/50/90, tono del catálogo y repeticiones 1–3).
 
 ## Limitaciones conocidas
 
@@ -307,6 +320,9 @@ cd frontend && npm install && npm run dev
   dormida mucho tiempo, Chrome puede retrasar el temporizador hasta un minuto.
 - El sonido no puede sonar si aún no ha habido ninguna interacción con la página (pulsación o
   tecla) desde que se cargó: el aviso sale igual, sin tono.
+- El tono es el mismo para todos los avisos (no hay uno por evento). Los tonos sintetizados
+  suenan algo distinto según el navegador y los altavoces; el Gong y el Zen son graves y en
+  altavoces pequeños se oyen sobre todo sus parciales altos.
 - El aviso de descanso de Flowtime se da una vez por sesión y par: si se reinicia el reloj de
   descanso con el mismo par, no se repite.
 - En iOS, la Notification API solo existe con la app instalada en la pantalla de inicio; si

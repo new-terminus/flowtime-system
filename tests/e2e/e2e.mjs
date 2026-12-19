@@ -777,7 +777,7 @@ if (process.env.DEMO) {
 			pomo: document.querySelector('#n-pomo').checked,
 			flow: document.querySelector('#n-flow').checked,
 			remind: document.querySelector('#n-remind').value,
-			vol: document.querySelector('#n-vol').value,
+			vol: document.querySelector('#n-vol')?.value ?? null,
 			perm: document.querySelector('#perm-state').dataset.perm,
 			permText: document.querySelector('#perm-state').textContent.trim(),
 			asked: window.__asked
@@ -791,14 +791,16 @@ if (process.env.DEMO) {
 	ok('Notificaciones: no se pide permiso al cargar', d.asked === 0 && d.perm === 'default', `${d.asked} · ${d.permText}`);
 	await click(p, '#n-system');
 	await p.waitForFunction(() => document.querySelector('#perm-state').dataset.perm === 'granted');
-	await click(p, '#n-sound');
-	await click(p, '#n-flow');
-	await p.select('#n-remind', '50');
+	// El volumen se cambia antes de apagar el sonido: con Sonido apagado no se muestra.
 	await p.$eval('#n-vol', (e) => {
 		e.value = '35';
 		e.dispatchEvent(new Event('input', { bubbles: true }));
 		e.dispatchEvent(new Event('change', { bubbles: true }));
 	});
+	await sleep(300);
+	await click(p, '#n-sound');
+	await click(p, '#n-flow');
+	await p.select('#n-remind', '50');
 	await sleep(800);
 	const a = await ui();
 	ok('Notificaciones: el permiso se pide al activar la opción', a.asked === 1 && a.system && a.perm === 'granted', `${a.asked} · ${a.permText}`);
@@ -810,7 +812,7 @@ if (process.env.DEMO) {
 	const sv = await getSettings();
 	ok(
 		'Notificaciones: las opciones persisten tras recargar',
-		b.system && !b.sound && b.pomo && !b.flow && b.remind === '50' && b.vol === '35',
+		b.system && !b.sound && b.pomo && !b.flow && b.remind === '50' && b.vol === null,
 		JSON.stringify(b)
 	);
 	ok(
@@ -835,14 +837,13 @@ if (process.env.DEMO) {
 		rows: [...document.querySelectorAll('[aria-labelledby="n-h"] .row-l')].map((e) => e.textContent.trim()),
 		off: document.querySelector('#n-remind option[value="0"]').textContent.trim(),
 		m50: document.querySelector('#n-remind option[value="50"]').textContent.trim(),
-		test: document.querySelector('#n-test').textContent.trim(),
 		perm: document.querySelector('#perm-state').textContent.trim(),
 		// Los avisos visibles también siguen el idioma.
 		toasts: [...document.querySelectorAll('.toast .toast-msg')].map((e) => e.textContent.trim())
 	}));
 	ok(
 		'Idioma: la sección Notificaciones cambia a inglés al instante',
-		en.title === 'Notifications' && en.rows[0].startsWith('System notifications') && en.rows.some((r) => r.startsWith('Break reminder')) && en.off === 'Off' && en.m50 === '50 min' && en.test === 'Test' && en.perm.startsWith('Allowed'),
+		en.title === 'Notifications' && en.rows[0].startsWith('System notifications') && en.rows.some((r) => r.startsWith('Break reminder')) && en.off === 'Off' && en.m50 === '50 min' && en.perm.startsWith('Allowed'),
 		JSON.stringify(en)
 	);
 	ok('Idioma: sin texto en español en la sección ni en los avisos visibles', !SPANISH.test(en.rows.join(' ') + en.perm) && !/Desactivado|Probar|Sonido|Volumen|Avisos|Se abrir/.test(JSON.stringify(en)), JSON.stringify(en.rows) + ' ' + JSON.stringify(en.toasts));
@@ -938,6 +939,298 @@ if (process.env.DEMO) {
 	const rm = await p.$eval('.toast.phase .toast-msg', (e) => e.textContent.replace(/\s+/g, ' ').trim());
 	ok('Flowtime: recordatorio de pausa tras 50 min de trabajo continuo', rm.startsWith('Llevas 50 min trabajando'), rm);
 	await p.evaluate(() => localStorage.removeItem('flowtime.timers'));
+	await ctx.close();
+}
+
+// ---------------- Barra lateral a toda la altura y opciones de sonido ----------------
+// Capturas 80-…. AudioContext se simula (siempre "running"); lo que suena se registra en
+// window.__sounds a partir del evento flowtime:sound que emite la app al tocar un tono.
+{
+	const ctx = await browser.createBrowserContext();
+	const p = patch(await ctx.newPage());
+	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+	p.on('console', (m) => m.type() === 'error' && errors.push(`[console] ${m.text()}`));
+	await p.emulateTimezone('America/Lima');
+	await p.evaluateOnNewDocument(() => {
+		window.__sounds = [];
+		window.__ctx = 0;
+		addEventListener('flowtime:sound', (e) => window.__sounds.push(e.detail));
+		const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {} });
+		const node = () => ({ connect: (n) => n, disconnect() {} });
+		window.AudioContext = class {
+			constructor() {
+				window.__ctx++;
+			}
+			state = 'running';
+			destination = node();
+			get currentTime() {
+				return performance.now() / 1000;
+			}
+			resume() {
+				return Promise.resolve();
+			}
+			createGain() {
+				return { ...node(), gain: param() };
+			}
+			createOscillator() {
+				return { ...node(), type: 'sine', frequency: param(), start() {}, stop() {} };
+			}
+		};
+	});
+	await p.setViewport({ width: 1440, height: 800, deviceScaleFactor: 1 });
+	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+	const smail = `sonido${Date.now()}@ejemplo.com`;
+	const st = await p.evaluate(
+		(email) =>
+			fetch('/api/auth/signup', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ name: 'Olga', email, password: 'secreto1', timezone: 'America/Lima' })
+			}).then((r) => r.status),
+		smail
+	);
+	ok('Sonidos: cuenta de prueba creada', st === 201 || st === 200, String(st));
+
+	// 1. Barra lateral con scroll: cubre de 0 al alto de la ventana y Mi cuenta sigue abajo.
+	const sidebarAfterScroll = async (w, h) => {
+		await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
+		await p.goto(BASE + '/configuracion', { waitUntil: 'networkidle0' });
+		await p.waitForSelector('#n-h');
+		await sleep(300);
+		await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+		await sleep(300);
+		return p.evaluate(() => {
+			const a = document.querySelector('aside').getBoundingClientRect();
+			const acc = document.querySelector('#account-btn');
+			const r = acc.getBoundingClientRect();
+			const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+			// Elementos con scroll propio (además del documento): no debe haber ninguno.
+			const scrollers = [...document.querySelectorAll('body, body *')].filter((e) => {
+				const s = getComputedStyle(e);
+				return /(auto|scroll)/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 1;
+			});
+			return {
+				scrollY: Math.round(scrollY),
+				top: a.top,
+				bottom: a.bottom,
+				ih: innerHeight,
+				accBottom: r.bottom,
+				accVisible: !!hit && acc.contains(hit),
+				scrollers: scrollers.map((e) => e.className || e.tagName),
+				docScroll: document.documentElement.scrollHeight > innerHeight
+			};
+		});
+	};
+	for (const [w, h] of [[1440, 800], [1920, 1080], [400, 820]]) {
+		const m = await sidebarAfterScroll(w, h);
+		ok(
+			`Barra lateral ${w}×${h}: tras hacer scroll cubre de 0 al alto de la ventana`,
+			m.scrollY > 0 && Math.abs(m.top) < 1 && Math.abs(m.bottom - m.ih) < 1,
+			`scroll ${m.scrollY}, barra ${m.top.toFixed(1)}–${m.bottom.toFixed(1)}, ventana ${m.ih}`
+		);
+		ok(
+			`Barra lateral ${w}×${h}: Mi cuenta sigue visible abajo`,
+			m.accVisible && m.accBottom <= m.ih && m.ih - m.accBottom < 40,
+			`Mi cuenta termina a ${m.accBottom.toFixed(1)} de ${m.ih}`
+		);
+		ok(`Barra lateral ${w}×${h}: una sola barra de scroll (la del documento)`, m.docScroll && !m.scrollers.length, JSON.stringify(m.scrollers));
+		if (w !== 400) await p.screenshot({ path: `${OUT}/80-configuracion-scroll-${w}.png` });
+	}
+
+	// 2. Sonido: un solo selector de tono para todos los avisos, con Probar al lado.
+	await p.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+	await p.goto(BASE + '/configuracion', { waitUntil: 'networkidle0' });
+	await p.waitForSelector('#n-sounds');
+	const soundsUi = () =>
+		p.evaluate(() => {
+			const box = document.querySelector('#n-sounds');
+			const q = (sel) => document.querySelector(sel);
+			return {
+				shown: !!box && !!box.getClientRects().length,
+				selects: document.querySelectorAll('[aria-labelledby="n-h"] select').length,
+				tone: q('#n-tone')?.value ?? null,
+				toneLabel: q('label[for="n-tone"]')?.textContent.trim() ?? null,
+				options: [...document.querySelectorAll('#n-tone option')].map((o) => [o.value, o.textContent.trim()]),
+				repeat: [...document.querySelectorAll('#n-repeat button')].map((b) => b.getAttribute('aria-checked')),
+				repeatLabel: q('#n-repeat-l')?.textContent.trim() ?? null,
+				repeatNames: [...document.querySelectorAll('#n-repeat button')].map((b) => b.getAttribute('aria-label')),
+				vol: q('#n-vol')?.value ?? null,
+				volLabel: q('label[for="n-vol"]')?.textContent.trim() ?? null,
+				test: q('#n-test')?.textContent.trim() ?? null,
+				testTitle: q('#n-test')?.title ?? null,
+				// Controles de sonido que se pueden enfocar (con el sonido apagado no debe quedar ninguno).
+				focusable: [...document.querySelectorAll('#n-tone, #n-test, #n-repeat button, #n-vol')].filter((e) => e.getClientRects().length && !e.disabled).length
+			};
+		});
+	const TONE_IDS = 'bell,soft,digital,wood,glass,gong,bubble,harp,marimba,pulse,breeze,zen';
+	const s0 = await soundsUi();
+	ok(
+		'Sonido: un único selector de tono (Campana por defecto) con Probar al lado',
+		s0.shown && s0.selects === 2 && s0.tone === 'bell' && s0.toneLabel.startsWith('Tono') && s0.test === 'Probar',
+		JSON.stringify({ selects: s0.selects, tone: s0.tone, label: s0.toneLabel, test: s0.test })
+	);
+	ok(
+		'Sonido: catálogo de 12 tonos con nombre en español',
+		s0.options.map(([v]) => v).join() === TONE_IDS &&
+			s0.options.map(([, t]) => t).join() === 'Campana,Suave,Digital,Madera,Cristal,Gong,Burbuja,Arpa,Marimba,Pulso,Brisa,Zen',
+		JSON.stringify(s0.options)
+	);
+	ok('Repeticiones: 1 por defecto', s0.repeat.join() === 'true,false,false', JSON.stringify(s0.repeat));
+	const apiDefaults = await p.evaluate(() => fetch('/api/settings').then((r) => r.json()));
+	ok(
+		'Sonido: valores por defecto en la API (un solo campo de tono)',
+		apiDefaults.sound_tone === 'bell' && apiDefaults.sound_repeat === 1 && !('sound_focus_end' in apiDefaults),
+		JSON.stringify({ tone: apiDefaults.sound_tone, repeat: apiDefaults.sound_repeat })
+	);
+	await p.$eval('section[aria-labelledby="n-h"]', (e) => e.scrollIntoView({ block: 'start' }));
+	await sleep(300);
+	await (await p.$('section[aria-labelledby="n-h"]')).screenshot({ path: `${OUT}/80-sonidos-1440.png` });
+
+	// Cambios: tono (se escucha al elegirlo), repeticiones y Probar.
+	const lastSound = () => p.evaluate(() => window.__sounds.at(-1) ?? null);
+	await p.select('#n-tone', 'marimba');
+	await sleep(150);
+	const afterSelect = await lastSound();
+	ok('Sonido: al elegir un tono se escucha una vez', afterSelect?.tone === 'marimba' && afterSelect.times === 1, JSON.stringify(afterSelect));
+	await click(p, '#n-repeat button:nth-child(3)');
+	await sleep(200);
+	const s1 = await soundsUi();
+	ok('Repeticiones: se marca 3× y Probar lo indica', s1.repeat.join() === 'false,false,true' && s1.testTitle === 'Escuchar Marimba (3 veces)', `${s1.repeat} · ${s1.testTitle}`);
+	const n0 = await p.evaluate(() => window.__sounds.length);
+	await click(p, '#n-test');
+	await sleep(150);
+	const test = await lastSound();
+	ok(
+		'Probar: reproduce el tono elegido con las repeticiones',
+		(await p.evaluate(() => window.__sounds.length)) === n0 + 1 && test?.tone === 'marimba' && test.times === 3,
+		JSON.stringify(test)
+	);
+	// Varios cambios seguidos no se pisan (el último gana en la interfaz y en la API).
+	await p.select('#n-tone', 'zen');
+	await click(p, '#n-repeat button:nth-child(2)');
+	await p.select('#n-tone', 'harp');
+	await sleep(800);
+	await p.reload({ waitUntil: 'networkidle0' });
+	await p.waitForSelector('#n-sounds');
+	await sleep(300);
+	const s2 = await soundsUi();
+	const api2 = await p.evaluate(() => fetch('/api/settings').then((r) => r.json()));
+	ok('Sonido: el tono y las repeticiones persisten tras recargar', s2.tone === 'harp' && s2.repeat.join() === 'false,true,false', `${s2.tone} · ${s2.repeat}`);
+	ok('Sonido: guardados en la API', api2.sound_tone === 'harp' && api2.sound_repeat === 2, JSON.stringify({ tone: api2.sound_tone, repeat: api2.sound_repeat }));
+	const bad = await p.evaluate(async () => {
+		const patch = (b) => fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(async (r) => [r.status, (await r.json()).code]);
+		return { tone: await patch({ sound_tone: 'trompeta' }), repeat: await patch({ sound_repeat: 4 }) };
+	});
+	ok('Sonido: la API rechaza tonos y repeticiones no válidos', bad.tone.join() === '400,invalid_sound_tone' && bad.repeat.join() === '400,sound_repeat_range', JSON.stringify(bad));
+
+	// 3. Con el sonido apagado, tono, repeticiones y volumen no se muestran ni se pueden enfocar.
+	await click(p, '#n-sound');
+	await sleep(400);
+	const s3 = await soundsUi();
+	ok('Sonido apagado: tono, repeticiones y volumen se ocultan', !s3.shown && s3.tone === null && s3.vol === null && s3.focusable === 0, JSON.stringify({ shown: s3.shown, focusable: s3.focusable }));
+	await (await p.$('section[aria-labelledby="n-h"]')).screenshot({ path: `${OUT}/80-sonidos-apagado-1440.png` });
+	await click(p, '#n-sound');
+	await p.waitForSelector('#n-sounds');
+	const s3b = await soundsUi();
+	ok('Sonido encendido: vuelven con los valores guardados', s3b.shown && s3b.tone === 'harp' && s3b.repeat.join() === 'false,true,false' && s3b.focusable > 0, JSON.stringify({ tone: s3b.tone, repeat: s3b.repeat }));
+
+	// 4. Cadenas en inglés.
+	await p.select('#pref-lang', 'en');
+	await p.waitForFunction(() => document.querySelector('#n-h').textContent.trim() === 'Notifications');
+	const s4 = await soundsUi();
+	const allText = await p.$eval('#n-sounds', (box) =>
+		[box.textContent, ...[...box.querySelectorAll('[aria-label],[title]')].flatMap((e) => [e.getAttribute('aria-label') ?? '', e.title ?? ''])].join(' ')
+	);
+	ok(
+		'Idioma: tono, repeticiones y volumen en inglés',
+		s4.toneLabel === 'ToneThe same for every alert' &&
+			s4.options.map(([, t]) => t).join() === 'Bell,Soft,Digital,Wood,Glass,Gong,Bubble,Harp,Marimba,Pulse,Breeze,Zen' &&
+			s4.repeatLabel === 'Repetitions' &&
+			s4.repeatNames.join() === 'Once,Twice,3 times' &&
+			s4.volLabel === 'Volume' &&
+			s4.test === 'Test' &&
+			s4.testTitle === 'Listen to Harp (2 times)',
+		JSON.stringify(s4)
+	);
+	ok(
+		'Idioma: sin texto en español en las opciones de sonido',
+		!SPANISH.test(allText) && !/Campana|Suave|Madera|Cristal|Burbuja|Arpa|Pulso|Brisa|Tono|Repeticiones|Escuchar|\bvez\b|veces|avisos/.test(allText),
+		allText.replace(/\s+/g, ' ').slice(0, 240)
+	);
+	await p.select('#pref-lang', 'es');
+	await p.waitForFunction(() => document.querySelector('#n-h').textContent.trim() === 'Notificaciones');
+	await p.select('#n-tone', 'digital');
+	await click(p, '#n-repeat button:nth-child(3)');
+	await sleep(600);
+
+	// 5. Eventos reales: suena el tono configurado con las repeticiones elegidas, y solo tras
+	// una interacción con la página.
+	const shortPomo = (ms) =>
+		p.evaluate((ms) => {
+			const t = Date.now();
+			localStorage.setItem(
+				'flowtime.timers',
+				JSON.stringify({
+					v: 1,
+					flow: { active: null, since: 0, totals: { work: 0, rest: 0 }, start: 0 },
+					pomo: { phase: 'work', cycle: 1, len: ms, left: ms, running: true, endAt: t + ms, workDone: 0, restDone: 0, cyclesDone: 0, start: t, done: false }
+				})
+			);
+		}, ms);
+	await shortPomo(2500);
+	await p.goto(BASE + '/pomodoro', { waitUntil: 'networkidle0' });
+	await p.waitForSelector('.toast.phase', { timeout: 8000 });
+	await sleep(300);
+	const quiet = await p.evaluate(() => ({ sounds: window.__sounds.length, ctx: window.__ctx }));
+	ok('Sonido: sin interacción previa el aviso sale sin tono', quiet.sounds === 0 && quiet.ctx === 0, JSON.stringify(quiet));
+	await shortPomo(2500);
+	await p.goto(BASE + '/pomodoro', { waitUntil: 'networkidle0' });
+	await click(p, 'main h1');
+	await p.waitForSelector('.toast.phase', { timeout: 8000 });
+	await sleep(300);
+	const real = await p.evaluate(() => window.__sounds);
+	ok('Sonido: el fin del foco toca el tono elegido (Digital) 3 veces', real.length === 1 && real[0].tone === 'digital' && real[0].times === 3, JSON.stringify(real));
+
+	await p.evaluate(() =>
+		fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sound_repeat: 2 }) })
+	);
+	await p.evaluate(() => {
+		const t = Date.now();
+		localStorage.setItem(
+			'flowtime.timers',
+			JSON.stringify({
+				v: 1,
+				flow: { active: 'rest', since: t, totals: { work: 3000000, rest: 30 * 60000 - 2000 }, start: t - 3600000 },
+				pomo: { phase: 'work', cycle: 1, len: 1500000, left: 1500000, running: false, endAt: 0, workDone: 0, restDone: 0, cyclesDone: 0, start: 0, done: false }
+			})
+		);
+	});
+	await p.goto(BASE + '/flowtime', { waitUntil: 'networkidle0' });
+	await click(p, 'main h1');
+	await p.waitForSelector('.toast.phase', { timeout: 8000 });
+	await sleep(300);
+	const fl = await p.evaluate(() => window.__sounds);
+	ok('Sonido: el aviso de descanso de Flowtime toca el mismo tono (Digital), ahora 2 veces', fl.length === 1 && fl[0].tone === 'digital' && fl[0].times === 2, JSON.stringify(fl));
+	await p.evaluate(() => localStorage.removeItem('flowtime.timers'));
+
+	// 6. Inicio a 1920 px (con la demo si está cargada) para comparar con las capturas anteriores.
+	await p.evaluate(() => fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' } }));
+	const demo = await p.evaluate(() =>
+		fetch('/api/auth/login', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ email: 'nora@ejemplo.com', password: 'flowtime' })
+		}).then((r) => r.status)
+	);
+	if (demo !== 200) {
+		// Sin la demo cargada, el 401 de este intento no es un error de la app.
+		const i = errors.findLastIndex((e) => e.includes('401'));
+		if (i >= 0) errors.splice(i, 1);
+	}
+	await p.setViewport({ width: 1920, height: 1080, deviceScaleFactor: 1 });
+	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+	await sleep(500);
+	await p.screenshot({ path: `${OUT}/80-inicio-1920.png` });
 	await ctx.close();
 }
 

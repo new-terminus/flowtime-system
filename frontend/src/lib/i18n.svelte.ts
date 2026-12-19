@@ -134,7 +134,7 @@ const es = {
 	permUnsupported: 'Este navegador no admite notificaciones',
 	permRefused: 'El navegador no ha dado permiso para notificar',
 	sound: 'Sonido',
-	soundHint: 'Tono corto al terminar una fase',
+	soundHint: 'Tono corto en cada aviso',
 	volume: 'Volumen',
 	test: 'Probar',
 	pomoAlerts: 'Avisos de Pomodoro',
@@ -145,6 +145,25 @@ const es = {
 	breakReminderHint: 'Tras trabajo continuo en Flowtime',
 	off: 'Desactivado',
 	minutes: (n: number) => `${n} min`,
+	tone: 'Tono',
+	toneHint: 'El mismo para todos los avisos',
+	tones: {
+		bell: 'Campana',
+		soft: 'Suave',
+		digital: 'Digital',
+		wood: 'Madera',
+		glass: 'Cristal',
+		gong: 'Gong',
+		bubble: 'Burbuja',
+		harp: 'Arpa',
+		marimba: 'Marimba',
+		pulse: 'Pulso',
+		breeze: 'Brisa',
+		zen: 'Zen'
+	},
+	testTone: (tone: string, n: number) => `Escuchar ${tone}${n > 1 ? ` (${n} veces)` : ''}`,
+	repeat: 'Repeticiones',
+	times: (n: number) => (n === 1 ? '1 vez' : `${n} veces`),
 
 	// Avisos de fin de fase
 	notices: 'Avisos',
@@ -212,7 +231,9 @@ const es = {
 		pomo_rest_range: 'El descanso de Pomodoro debe estar entre 1 y 30 min',
 		pomo_cycles_range: 'Los ciclos deben estar entre 1 y 8',
 		sound_volume_range: 'El volumen debe estar entre 0 y 100',
-		invalid_break_reminder: 'El recordatorio de pausa debe ser 25, 50 o 90 min'
+		invalid_break_reminder: 'El recordatorio de pausa debe ser 25, 50 o 90 min',
+		invalid_sound_tone: 'Tono de aviso no válido',
+		sound_repeat_range: 'Las repeticiones deben estar entre 1 y 3'
 	}
 };
 
@@ -339,7 +360,7 @@ const en: Dict = {
 	permUnsupported: 'This browser does not support notifications',
 	permRefused: 'The browser did not allow notifications',
 	sound: 'Sound',
-	soundHint: 'Short tone when a phase ends',
+	soundHint: 'Short tone with each alert',
 	volume: 'Volume',
 	test: 'Test',
 	pomoAlerts: 'Pomodoro alerts',
@@ -350,6 +371,25 @@ const en: Dict = {
 	breakReminderHint: 'After continuous work in Flowtime',
 	off: 'Off',
 	minutes: (n) => `${n} min`,
+	tone: 'Tone',
+	toneHint: 'The same for every alert',
+	tones: {
+		bell: 'Bell',
+		soft: 'Soft',
+		digital: 'Digital',
+		wood: 'Wood',
+		glass: 'Glass',
+		gong: 'Gong',
+		bubble: 'Bubble',
+		harp: 'Harp',
+		marimba: 'Marimba',
+		pulse: 'Pulse',
+		breeze: 'Breeze',
+		zen: 'Zen'
+	},
+	testTone: (tone, n) => `Listen to ${tone}${n > 1 ? ` (${n} times)` : ''}`,
+	repeat: 'Repetitions',
+	times: (n) => (n === 1 ? 'Once' : n === 2 ? 'Twice' : `${n} times`),
 
 	notices: 'Notices',
 	focusEnded: 'Focus finished',
@@ -415,7 +455,9 @@ const en: Dict = {
 		pomo_rest_range: 'Pomodoro break must be between 1 and 30 min',
 		pomo_cycles_range: 'Cycles must be between 1 and 8',
 		sound_volume_range: 'Volume must be between 0 and 100',
-		invalid_break_reminder: 'The break reminder must be 25, 50 or 90 min'
+		invalid_break_reminder: 'The break reminder must be 25, 50 or 90 min',
+		invalid_sound_tone: 'Invalid alert tone',
+		sound_repeat_range: 'Repetitions must be between 1 and 3'
 	}
 };
 
