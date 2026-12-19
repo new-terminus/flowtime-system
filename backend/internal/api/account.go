@@ -33,23 +33,23 @@ func toUser(u store.User) userJSON {
 
 func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 
-func validName(n string) (string, string) {
+func validName(n string) (string, *fieldErr) {
 	n = strings.TrimSpace(n)
 	if n == "" {
-		return "", "Escribe tu nombre"
+		return "", &fieldErr{"name_required", "Escribe tu nombre"}
 	}
 	if len([]rune(n)) > 100 {
-		return "", "El nombre es demasiado largo"
+		return "", &fieldErr{"name_too_long", "El nombre es demasiado largo"}
 	}
-	return n, ""
+	return n, nil
 }
 
-func validEmail(e string) (string, string) {
+func validEmail(e string) (string, *fieldErr) {
 	e = strings.TrimSpace(e)
 	if len(e) > 254 || !emailRe.MatchString(e) {
-		return "", "Correo no válido"
+		return "", &fieldErr{"invalid_email", "Correo no válido"}
 	}
-	return e, ""
+	return e, nil
 }
 
 // CreateDefaultPairs crea los tres pares de la maqueta (90/30 seleccionado, 50/10, 25/5).
@@ -76,15 +76,15 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	name, msg := validName(in.Name)
-	if msg == "" {
-		in.Email, msg = validEmail(in.Email)
+	name, ferr := validName(in.Name)
+	if ferr == nil {
+		in.Email, ferr = validEmail(in.Email)
 	}
-	if msg == "" && len(in.Password) < minPassword {
-		msg = "La contraseña necesita al menos 6 caracteres"
+	if ferr == nil && len(in.Password) < minPassword {
+		ferr = &fieldErr{"password_too_short", "La contraseña necesita al menos 6 caracteres"}
 	}
-	if msg != "" {
-		writeError(w, http.StatusBadRequest, msg)
+	if ferr != nil {
+		badRequest(w, ferr)
 		return
 	}
 	tz := "UTC"
@@ -110,7 +110,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		return CreateDefaultPairs(r.Context(), q, user.ID)
 	})
 	if isUniqueViolation(err) {
-		writeError(w, http.StatusConflict, "Ya hay una cuenta con ese correo")
+		writeError(w, http.StatusConflict, "email_taken", "Ya hay una cuenta con ese correo")
 		return
 	}
 	if err != nil {
@@ -132,9 +132,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	email, msg := validEmail(in.Email)
-	if msg != "" {
-		writeError(w, http.StatusBadRequest, msg)
+	email, ferr := validEmail(in.Email)
+	if ferr != nil {
+		badRequest(w, ferr)
 		return
 	}
 	u, err := s.q.GetUserByEmail(r.Context(), email)
@@ -154,7 +154,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		_, _ = auth.HashPassword(in.Password)
 	}
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "Correo o contraseña incorrectos")
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Correo o contraseña incorrectos")
 		return
 	}
 	if err := s.startSession(r.Context(), w, u.ID); err != nil {
@@ -190,20 +190,20 @@ func (s *Server) patchMe(w http.ResponseWriter, r *http.Request, u store.User) {
 		return
 	}
 	name, email := u.Name, u.Email
-	var msg string
+	var ferr *fieldErr
 	if in.Name != nil {
-		name, msg = validName(*in.Name)
+		name, ferr = validName(*in.Name)
 	}
-	if msg == "" && in.Email != nil {
-		email, msg = validEmail(*in.Email)
+	if ferr == nil && in.Email != nil {
+		email, ferr = validEmail(*in.Email)
 	}
-	if msg != "" {
-		writeError(w, http.StatusBadRequest, msg)
+	if ferr != nil {
+		badRequest(w, ferr)
 		return
 	}
 	updated, err := s.q.UpdateUserProfile(r.Context(), store.UpdateUserProfileParams{ID: u.ID, Name: name, Email: email})
 	if isUniqueViolation(err) {
-		writeError(w, http.StatusConflict, "Ya hay una cuenta con ese correo")
+		writeError(w, http.StatusConflict, "email_taken", "Ya hay una cuenta con ese correo")
 		return
 	}
 	if err != nil {
@@ -222,11 +222,11 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, u store.
 		return
 	}
 	if in.Current == "" {
-		writeError(w, http.StatusBadRequest, "Escribe tu contraseña actual")
+		writeError(w, http.StatusBadRequest, "current_password_required", "Escribe tu contraseña actual")
 		return
 	}
 	if len(in.New) < minPassword {
-		writeError(w, http.StatusBadRequest, "La nueva contraseña necesita al menos 6 caracteres")
+		writeError(w, http.StatusBadRequest, "new_password_too_short", "La nueva contraseña necesita al menos 6 caracteres")
 		return
 	}
 	ok, err := auth.VerifyPassword(in.Current, u.PasswordHash)
@@ -235,7 +235,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, u store.
 		return
 	}
 	if !ok {
-		writeError(w, http.StatusForbidden, "La contraseña actual no es correcta")
+		writeError(w, http.StatusForbidden, "wrong_password", "La contraseña actual no es correcta")
 		return
 	}
 	hash, err := auth.HashPassword(in.New)

@@ -74,7 +74,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/sessions", s.authed(s.deleteSessions))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, http.StatusNotFound, "Ruta no encontrada")
+		writeError(w, http.StatusNotFound, "not_found", "Ruta no encontrada")
 	})
 
 	return s.recoverer(s.requireJSON(mux))
@@ -84,7 +84,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := s.pool.Ping(ctx); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "Base de datos no disponible")
+		writeError(w, http.StatusServiceUnavailable, "db_unavailable", "Base de datos no disponible")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -97,7 +97,7 @@ func (s *Server) recoverer(next http.Handler) http.Handler {
 		defer func() {
 			if v := recover(); v != nil {
 				slog.Error("panic", "err", v, "path", r.URL.Path)
-				writeError(w, http.StatusInternalServerError, "Error interno")
+				writeError(w, http.StatusInternalServerError, "internal", "Error interno")
 			}
 		}()
 		next.ServeHTTP(w, r)
@@ -112,7 +112,7 @@ func (s *Server) requireJSON(next http.Handler) http.Handler {
 			if r.ContentLength != 0 {
 				mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 				if mt != "application/json" {
-					writeError(w, http.StatusUnsupportedMediaType, "El cuerpo debe ser JSON")
+					writeError(w, http.StatusUnsupportedMediaType, "json_required", "El cuerpo debe ser JSON")
 					return
 				}
 			}
@@ -126,14 +126,14 @@ func (s *Server) authed(fn func(http.ResponseWriter, *http.Request, store.User))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(CookieName)
 		if err != nil || c.Value == "" {
-			writeError(w, http.StatusUnauthorized, "Inicia sesión para continuar")
+			writeError(w, http.StatusUnauthorized, "unauthorized", "Inicia sesión para continuar")
 			return
 		}
 		id := auth.TokenID(c.Value)
 		u, err := s.q.GetSessionUser(r.Context(), id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			s.clearCookie(w)
-			writeError(w, http.StatusUnauthorized, "Tu sesión ha caducado")
+			writeError(w, http.StatusUnauthorized, "session_expired", "Tu sesión ha caducado")
 			return
 		}
 		if err != nil {
@@ -199,13 +199,23 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	}
 }
 
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
+// writeError responde {"error": mensaje, "code": código}. El código es estable (p. ej.
+// email_taken) para que la interfaz muestre el texto en el idioma del usuario; el mensaje en
+// español queda para quien use la API directamente.
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg, "code": code})
+}
+
+// fieldErr es un error de validación con su código y su mensaje.
+type fieldErr struct{ code, msg string }
+
+func badRequest(w http.ResponseWriter, e *fieldErr) {
+	writeError(w, http.StatusBadRequest, e.code, e.msg)
 }
 
 func serverError(w http.ResponseWriter, r *http.Request, err error) {
 	slog.Error("error interno", "err", err, "method", r.Method, "path", r.URL.Path)
-	writeError(w, http.StatusInternalServerError, "Error interno")
+	writeError(w, http.StatusInternalServerError, "internal", "Error interno")
 }
 
 // readJSON decodifica el cuerpo (máx. 64 KiB) rechazando campos desconocidos.
@@ -213,7 +223,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON no válido: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_json", "JSON no válido: "+err.Error())
 		return false
 	}
 	return true
@@ -222,7 +232,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "Identificador no válido")
+		writeError(w, http.StatusBadRequest, "invalid_id", "Identificador no válido")
 		return 0, false
 	}
 	return id, true

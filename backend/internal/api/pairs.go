@@ -58,7 +58,7 @@ func (s *Server) createPair(w http.ResponseWriter, r *http.Request, u store.User
 		return
 	}
 	if !validMinutes(in.WorkMin) || !validMinutes(in.RestMin) {
-		writeError(w, http.StatusBadRequest, "Los minutos deben estar entre 1 y 600")
+		writeError(w, http.StatusBadRequest, "invalid_minutes", "Los minutos deben estar entre 1 y 600")
 		return
 	}
 	sel := in.Select == nil || *in.Select // por defecto el par nuevo queda seleccionado, como en la maqueta
@@ -100,11 +100,11 @@ func (s *Server) patchPair(w http.ResponseWriter, r *http.Request, u store.User)
 		return
 	}
 	if (in.WorkMin != nil && !validMinutes(*in.WorkMin)) || (in.RestMin != nil && !validMinutes(*in.RestMin)) {
-		writeError(w, http.StatusBadRequest, "Los minutos deben estar entre 1 y 600")
+		writeError(w, http.StatusBadRequest, "invalid_minutes", "Los minutos deben estar entre 1 y 600")
 		return
 	}
 	if in.IsSelected != nil && !*in.IsSelected {
-		writeError(w, http.StatusBadRequest, "Para cambiar de par, selecciona otro")
+		writeError(w, http.StatusBadRequest, "pair_select_other", "Para cambiar de par, selecciona otro")
 		return
 	}
 	err := pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {
@@ -136,7 +136,7 @@ func (s *Server) patchPair(w http.ResponseWriter, r *http.Request, u store.User)
 		return err
 	})
 	if errors.Is(err, errNotFound) {
-		writeError(w, http.StatusNotFound, "Par no encontrado")
+		writeError(w, http.StatusNotFound, "pair_not_found", "Par no encontrado")
 		return
 	}
 	if err != nil {
@@ -190,9 +190,9 @@ func (s *Server) deletePair(w http.ResponseWriter, r *http.Request, u store.User
 	})
 	switch {
 	case errors.Is(err, errNotFound):
-		writeError(w, http.StatusNotFound, "Par no encontrado")
+		writeError(w, http.StatusNotFound, "pair_not_found", "Par no encontrado")
 	case errors.Is(err, errLastPair):
-		writeError(w, http.StatusConflict, "No se puede borrar el último par")
+		writeError(w, http.StatusConflict, "last_pair", "No se puede borrar el último par")
 	case err != nil:
 		serverError(w, r, err)
 	default:

@@ -2,6 +2,8 @@
 -- Lo ejecuta `flowtime seed` (o SEED_DEMO=true al arrancar) después de crear el usuario de
 -- ejemplo; el id de ese usuario llega en el ajuste de sesión `flowtime.seed_user`.
 -- Las fechas son relativas a hoy en la zona horaria del usuario, igual que en la maqueta.
+-- Las de hace 6 a 10 días completan la semana actual tanto si empieza en lunes como en
+-- domingo (el gráfico de Inicio muestra la semana en curso).
 
 WITH u AS (
     SELECT s.user_id AS id, s.timezone AS tz
@@ -16,7 +18,10 @@ h (mode, days_ago, hh, mm, work_min, rest_min, cycles) AS (
         ('pomodoro', 1, 10,  5, 100, 15, 4),
         ('flowtime', 3, 16, 20,  90, 30, 0),
         ('pomodoro', 4,  9,  0,  50,  5, 2),
-        ('flowtime', 5, 11, 30,  35,  8, 0)
+        ('flowtime', 5, 11, 30,  35,  8, 0),
+        ('flowtime', 6, 10,  0,  45, 10, 0),
+        ('pomodoro', 8,  9, 30,  75, 15, 3),
+        ('flowtime', 10, 16, 0,  60, 15, 0)
 ),
 t AS (
     SELECT u.id, h.*,

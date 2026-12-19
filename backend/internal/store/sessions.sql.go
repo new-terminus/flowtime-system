@@ -150,44 +150,46 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]S
 	return items, nil
 }
 
-const weekWork = `-- name: WeekWork :many
-WITH days AS (
-    SELECT generate_series(
-        (now() AT TIME ZONE $2::text)::date - 6,
-        (now() AT TIME ZONE $2::text)::date,
-        interval '1 day'
-    )::date AS day
-)
-SELECT d.day::date AS day,
-       coalesce(sum(s.work_seconds), 0)::bigint AS work_seconds
-FROM days d
-LEFT JOIN sessions s
-       ON s.user_id = $1
-      AND (s.started_at AT TIME ZONE $2::text)::date = d.day
-GROUP BY d.day
-ORDER BY d.day
+const workByDay = `-- name: WorkByDay :many
+SELECT (s.started_at AT TIME ZONE $1::text)::date AS day,
+       sum(s.work_seconds)::bigint AS work_seconds
+FROM sessions s
+WHERE s.user_id = $2
+  AND s.started_at >= ($3::date - 1)::timestamp AT TIME ZONE 'UTC'
+  AND s.started_at <  ($4::date + 2)::timestamp AT TIME ZONE 'UTC'
+  AND (s.started_at AT TIME ZONE $1::text)::date BETWEEN $3::date AND $4::date
+GROUP BY 1
+ORDER BY 1
 `
 
-type WeekWorkParams struct {
-	UserID int64
-	Tz     string
+type WorkByDayParams struct {
+	Tz      string
+	UserID  int64
+	FromDay pgtype.Date
+	ToDay   pgtype.Date
 }
 
-type WeekWorkRow struct {
+type WorkByDayRow struct {
 	Day         pgtype.Date
 	WorkSeconds int64
 }
 
-// Segundos de trabajo por día de los últimos 7 días (hoy incluido) en la zona horaria dada.
-func (q *Queries) WeekWork(ctx context.Context, arg WeekWorkParams) ([]WeekWorkRow, error) {
-	rows, err := q.db.Query(ctx, weekWork, arg.UserID, arg.Tz)
+// Segundos de trabajo por día (en la zona horaria dada) entre dos fechas locales, ambas
+// incluidas. Los días sin sesiones no aparecen; el manejador completa la semana.
+func (q *Queries) WorkByDay(ctx context.Context, arg WorkByDayParams) ([]WorkByDayRow, error) {
+	rows, err := q.db.Query(ctx, workByDay,
+		arg.Tz,
+		arg.UserID,
+		arg.FromDay,
+		arg.ToDay,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []WeekWorkRow{}
+	items := []WorkByDayRow{}
 	for rows.Next() {
-		var i WeekWorkRow
+		var i WorkByDayRow
 		if err := rows.Scan(&i.Day, &i.WorkSeconds); err != nil {
 			return nil, err
 		}
