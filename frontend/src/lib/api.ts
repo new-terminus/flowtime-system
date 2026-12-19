@@ -30,6 +30,14 @@ export interface Settings {
 	pomo_work_min: number;
 	pomo_rest_min: number;
 	pomo_cycles: number;
+	notify_system: boolean;
+	notify_sound: boolean;
+	/** 0 a 100. */
+	sound_volume: number;
+	notify_pomo: boolean;
+	notify_flow: boolean;
+	/** Recordatorio de pausa en Flowtime: 0 (desactivado), 25, 50 o 90 min. */
+	break_reminder_min: 0 | 25 | 50 | 90;
 }
 
 export interface Pair {

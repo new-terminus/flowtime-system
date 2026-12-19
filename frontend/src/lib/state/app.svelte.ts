@@ -5,6 +5,7 @@
 import { api, ApiError, type Pair, type Session, type SessionIn, type Settings, type User, type Week } from '#lib/api.ts';
 import { addDays, dayKey, parseDay, weekStartKey } from '#lib/format.ts';
 import { browserLang, errorText, i18n, toLang } from '#lib/i18n.svelte.ts';
+import { toasts, type ToastOptions } from './toasts.svelte.ts';
 
 const LOCAL_KEY = 'flowtime.local';
 const PENDING_KEY = 'flowtime.pending';
@@ -20,7 +21,14 @@ export const DEFAULT_SETTINGS: Settings = {
 	timezone: browserTimezone(),
 	pomo_work_min: 25,
 	pomo_rest_min: 5,
-	pomo_cycles: 4
+	pomo_cycles: 4,
+	// Notificaciones: las del sistema necesitan permiso, así que empiezan desactivadas.
+	notify_system: false,
+	notify_sound: true,
+	sound_volume: 60,
+	notify_pomo: true,
+	notify_flow: true,
+	break_reminder_min: 0
 };
 
 const DEFAULT_PAIRS: Pair[] = [
@@ -78,9 +86,6 @@ class App {
 	pending = $state<SessionIn[]>([]);
 	/** Reloj compartido que avanza cada 250 ms; los relojes se derivan de él. */
 	now = $state(Date.now());
-	toastMsg = $state('');
-	toastShow = $state(false);
-	#toastTimer: ReturnType<typeof setTimeout> | undefined;
 
 	selected = $derived(this.pairs.find((p) => p.is_selected) ?? this.pairs[0]);
 
@@ -129,11 +134,14 @@ class App {
 
 	// ---------- Avisos ----------
 
-	toast(msg: string) {
-		this.toastMsg = msg;
-		this.toastShow = true;
-		clearTimeout(this.#toastTimer);
-		this.#toastTimer = setTimeout(() => (this.toastShow = false), 2400);
+	/** Aviso dentro de la app (ver toasts.svelte.ts). */
+	toast(msg: string | (() => string), o?: ToastOptions) {
+		toasts.push(msg, o);
+	}
+
+	/** Aviso de error (red, guardado, validación). */
+	toastError(e: unknown) {
+		toasts.push(() => errorText(e), { kind: 'error', key: 'error' });
 	}
 
 	// ---------- Arranque ----------
@@ -227,16 +235,16 @@ class App {
 		}
 		this.pending = left;
 		this.#savePending();
-		if (sent) this.toast(i18n.t.synced(sent));
+		if (sent) this.toast(() => i18n.t.synced(sent));
 	}
 
 	#handle(e: unknown) {
 		if (e instanceof ApiError && e.status === 401 && this.user) {
 			this.#signedOut();
-			this.toast(i18n.t.errors.session_expired);
+			this.toast(() => i18n.t.errors.session_expired, { kind: 'error', key: 'error' });
 			return;
 		}
-		this.toast(errorText(e));
+		this.toastError(e);
 	}
 
 	#signedOut() {
@@ -351,7 +359,7 @@ class App {
 				return true;
 			} catch (e) {
 				if (e instanceof ApiError && e.status === 400) {
-					this.toast(errorText(e));
+					this.toastError(e);
 					return false;
 				}
 				if (e instanceof ApiError && e.status === 401) this.#signedOut();

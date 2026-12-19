@@ -114,7 +114,7 @@ Go con `net/http` estándar, pgx v5, consultas generadas con sqlc y migraciones 
 | `POST /auth/logout`           | Cierra la sesión actual                                        |
 | `GET /me` · `PATCH /me`       | Ver o cambiar `{name?, email?}`                                |
 | `POST /me/password`           | `{current, new}` (mínimo 6 caracteres)                         |
-| `GET /settings` · `PATCH /settings` | Ajustes (cambios parciales); `lang` solo `es` o `en`    |
+| `GET /settings` · `PATCH /settings` | Ajustes (cambios parciales); `lang` solo `es` o `en`; notificaciones: `notify_system`, `notify_sound`, `sound_volume` (0–100), `notify_pomo`, `notify_flow`, `break_reminder_min` (0, 25, 50 o 90) |
 | `GET /pairs` · `POST /pairs`  | Pares de Flowtime; el nuevo queda seleccionado                 |
 | `PATCH /pairs/{id}`           | `{work_min?, rest_min?, position?, is_selected?: true}`        |
 | `DELETE /pairs/{id}`          | No permite borrar el último par (409)                          |
@@ -130,7 +130,8 @@ Los errores llegan como `{"code": "email_taken", "error": "Ya hay una cuenta con
 `code` es estable y es lo que la interfaz traduce (`frontend/src/lib/i18n.svelte.ts`, sección
 `errors`); `error` es un texto en español para quien use la API a mano. Algunos códigos:
 `invalid_email`, `password_too_short`, `email_taken`, `invalid_credentials`, `wrong_password`,
-`session_expired`, `invalid_lang`, `last_pair`, `invalid_json`, `internal`.
+`session_expired`, `invalid_lang`, `last_pair`, `invalid_json`, `internal`,
+`sound_volume_range`, `invalid_break_reminder`.
 
 `GET /sessions/week` calcula la semana que contiene hoy en `settings.timezone`, empezando en
 lunes o en domingo según `settings.week_start`, y devuelve siempre los 7 días en orden:
@@ -153,22 +154,27 @@ curl -c c.txt -H 'Content-Type: application/json' \
 curl -b c.txt $B/sessions/week
 curl -b c.txt -X PATCH -H 'Content-Type: application/json' -d '{"lang":"pt"}' $B/settings   # 400 invalid_lang
 curl -b c.txt -X PATCH -H 'Content-Type: application/json' -d '{"week_start":"sun"}' $B/settings
+curl -b c.txt -X PATCH -H 'Content-Type: application/json' -d '{"break_reminder_min":30}' $B/settings  # 400 invalid_break_reminder
+curl -b c.txt -X PATCH -H 'Content-Type: application/json' -d '{"notify_sound":false,"break_reminder_min":50}' $B/settings
 curl -b c.txt "$B/sessions/export?lang=en"
 ```
 
 ## Frontend
 
-- **Tamaño en pantallas grandes:** la app ocupa toda la ventana y todas las medidas de
-  `src/app.css` van en `rem`, con 1rem = 1px de la maqueta × 10. El tamaño de fuente raíz crece
-  con el ancho: escala 1 hasta 1100 px, 1.15 a 1440 px y 1.3 desde 1920 px, así que a 1100 y a
-  400 px todo mide como en la maqueta. El gráfico, los relojes y el anillo de Pomodoro crecen
+- **Tamaño en pantallas grandes:** la interfaz se agranda, la letra no. En `src/app.css` las
+  medidas del diseño (columnas, tarjetas, rellenos, separaciones, gráfico, anillos, botones e
+  iconos) van en `rem`, con 1rem = 1px de la maqueta × 10, y el tamaño de fuente raíz crece con
+  el ancho: escala 1 hasta 1100 px, 1.15 a 1440 px y 1.3 desde 1920 px. El texto va en `px`
+  fijos (la escala 1 de la maqueta) en todos los anchos; nunca se usa `rem` para `font-size`.
+  La excepción son las cifras de los relojes de Flowtime y Pomodoro, en `cqi` del propio anillo,
+  para que sigan proporcionales a él. El gráfico, los relojes y el anillo de Pomodoro crecen
   algo más (variable `--x`) y el contenido no pasa de unos 1430 px de ancho y se centra.
 - **Tipografía:** Geist (variable), autoalojada con `@fontsource-variable/geist` y precargada;
   no usa ninguna CDN, así que funciona sin conexión como PWA. Relojes y duraciones con cifras
   tabulares (`tabular-nums`); los relojes grandes, en Geist 300 con espaciado ajustado, igual en
-  Flowtime y Pomodoro. Una sola escala en variables de `app.css`: `--fs-title` (título de
-  pantalla), `--fs-section` (título de sección, en versalitas), `--fs-body`, `--fs-small` y
-  `--fs-num` (cifra grande), con sus pesos `--fw-*`.
+  Flowtime y Pomodoro. Una sola escala en `px` en variables de `app.css`: `--fs-title` (22,
+  título de pantalla), `--fs-section` (11, título de sección, en versalitas), `--fs-body` (13),
+  `--fs-small` (11.5), `--fs-brand` (18) y `--fs-num` (28, cifra grande), con sus pesos `--fw-*`.
 - **Retícula y componentes comunes:** las cuatro pantallas tienen la misma cabecera (título a la
   izquierda, acciones por icono a la derecha) y el contenido alineado arriba. Inicio, Flowtime y
   Pomodoro usan columna principal + columna lateral del mismo ancho (`--side`) y separación
@@ -201,6 +207,35 @@ curl -b c.txt "$B/sessions/export?lang=en"
   aún no han llegado se ven más tenues, sin la línea mínima y sin lectura al pasar por encima.
   Al volver a Inicio se pide la semana de nuevo, así que un cambio de inicio de semana se ve sin
   recargar.
+- **Notificaciones** (`src/lib/notify.svelte.ts`, `src/lib/state/toasts.svelte.ts`):
+  - Eventos: en Pomodoro, fin del foco (empieza el descanso), fin del descanso y ciclo
+    completado; en Flowtime, el descanso llega al del par seleccionado (el anillo de descanso
+    se completa) y, si se activa, un recordatorio de pausa tras 25, 50 o 90 min de trabajo
+    continuo. Los relojes emiten el evento (`onTimerEvent` en `timers.svelte.ts`) con el
+    instante en que ocurrió y una clave; las claves ya avisadas se guardan en `localStorage`
+    (`flowtime.alerts`), así que un aviso no se repite al recargar, al volver a la pestaña ni
+    en otra pestaña. Si se acumulan varias fases con la pestaña cerrada, solo se avisa de la
+    última, y un evento de hace más de 5 min ya no suena ni sale del sistema.
+  - A tiempo en segundo plano: además del intervalo de 250 ms, un `setTimeout` suelto se
+    programa para el próximo aviso (`nextDue`) y se comprueba el fin de fase al volver a la
+    pestaña (`visibilitychange`). Todo sale de `Date.now()`.
+  - En la app: una sola pila de avisos abajo, centrada sobre el contenido, con icono, texto
+    corto, acciones opcionales ("Iniciar descanso", "Omitir", "Volver al trabajo") y cierre
+    automático; sin duplicados (misma clave, se sustituye) y como mucho 3. El fin de fase va en
+    una región `aria-live="assertive"` y el resto en `polite`. Los textos siguen el idioma
+    aunque el aviso ya esté en pantalla. Sesión guardada, errores de red o de guardado y
+    cambios de ajustes usan la misma pila.
+  - Del sistema: Notification API solo con la pestaña oculta. El permiso se pide al activar la
+    opción en Configuración, nunca al cargar; se muestra si está permitido, bloqueado (con cómo
+    habilitarlo) o no soportado. Con el service worker activo se usa
+    `registration.showNotification` y, al hacer clic, el service worker enfoca la pestaña y le
+    pide abrir el módulo (Pomodoro o Flowtime). No hay push ni servidor: son locales.
+  - Sonido: un tono corto con Web Audio (osciladores, sin archivos). El contexto de audio se
+    activa con la primera interacción (el navegador no deja sonar antes); el volumen y el botón
+    Probar están en Configuración.
+  - Configuración › Notificaciones: sistema (desactivado por defecto), sonido y volumen,
+    avisos de Pomodoro, aviso de descanso de Flowtime y recordatorio de pausa (desactivado,
+    25, 50 o 90 min). Se guardan en `settings` (o en el navegador sin sesión).
 - PWA: `static/manifest.webmanifest`, iconos y service worker (no guarda en caché `/api`).
 
 Desarrollo sin Docker (necesita Node 24 y el backend en marcha en el puerto 8095):
@@ -233,16 +268,37 @@ cd frontend && npm install && npm run dev
   Al final comprueba que la fuente Geist se ha cargado (`document.fonts.check`), que el
   indicador de la barra lateral se desplaza, que un reloj en marcha sigue contando tras ir a
   otra vista y volver, y que con "reducir movimiento" no se usa View Transition.
+  Después comprueba que el tamaño de letra (cuerpo, títulos, navegación) es el mismo a 1280 y a
+  1920 px mientras la columna lateral y las casillas crecen, y que la cifra del reloj sigue
+  proporcional a su anillo; la sección Notificaciones (valores por defecto, que el permiso no se
+  pide al cargar sino al activar la opción, persistencia tras recargar y en la API, cambio a
+  inglés al instante); la pila de avisos (sin duplicados, máximo 3); el aviso de fin de foco de
+  Pomodoro y los de Flowtime con duraciones cortas (el estado del reloj se prepara en
+  `localStorage`), con `aria-live="assertive"`, sus acciones, la notificación del sistema con la
+  pestaña oculta y que no se repite al recargar. `Notification`, `showNotification` y
+  `document.visibilityState` se simulan en la página (capturas `70-…`).
 - Capturas de diseño: `node capturas.mjs ../../artifacts/capturas <etiqueta>` deja las cuatro
   pantallas a 1920×1080, 1366×768 y 400×820 con la cuenta de ejemplo y sesiones en curso
-  (`60-<etiqueta>-…`), y `node transicion.mjs ../../artifacts/capturas` una tira del cambio de
+  (`60-<etiqueta>-…`; `PREFIJO=70 TAMANOS=1920x1080,1440x900,1280x800,390x844` cambia el prefijo
+  y los tamaños), y `node transicion.mjs ../../artifacts/capturas` una tira del cambio de
   vista a cámara lenta (`60-transicion-tira.png`).
 - Backend: `internal/api/week_test.go` prueba la semana con hoy en domingo, lunes y sábado para
-  los dos inicios de semana, y el cambio de día según la zona horaria.
+  los dos inicios de semana, y el cambio de día según la zona horaria;
+  `internal/api/settings_test.go`, la validación de `PATCH /settings` (cambios parciales,
+  rangos, recordatorio solo 0/25/50/90).
 
 ## Limitaciones conocidas
 
 - Solo hay español e inglés. El manifiesto de la PWA y la descripción de `app.html` siguen en
   español (no dependen del usuario).
 - Las fechas del CSV van en ISO 8601 con la zona del usuario en los dos idiomas.
-- No incluye despliegue, proxy inverso, Spotify ni alarmas sonoras.
+- No incluye despliegue, proxy inverso ni Spotify.
+- Las notificaciones solo llegan mientras haya una pestaña de la app abierta (aunque esté en
+  segundo plano): sin push con servidor, con el navegador cerrado no hay avisos. Con la pestaña
+  dormida mucho tiempo, Chrome puede retrasar el temporizador hasta un minuto.
+- El sonido no puede sonar si aún no ha habido ninguna interacción con la página (pulsación o
+  tecla) desde que se cargó: el aviso sale igual, sin tono.
+- El aviso de descanso de Flowtime se da una vez por sesión y par: si se reinicia el reloj de
+  descanso con el mismo par, no se repite.
+- En iOS, la Notification API solo existe con la app instalada en la pantalla de inicio; si
+  no, Configuración la muestra como no soportada.

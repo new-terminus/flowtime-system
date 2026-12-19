@@ -31,7 +31,7 @@
 	async function logout() {
 		ui.menu = false;
 		await app.logout();
-		app.toast(i18n.t.loggedOut);
+		app.toast(() => i18n.t.loggedOut);
 		document.getElementById('account-btn')?.focus();
 	}
 </script>

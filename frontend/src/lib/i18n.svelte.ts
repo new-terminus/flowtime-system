@@ -124,6 +124,45 @@ const es = {
 	csvFile: 'flowtime-historial.csv',
 	csvHeader: ['modo', 'inicio', 'trabajo_min'],
 
+
+	// Notificaciones (Configuración)
+	notifications: 'Notificaciones',
+	systemNotifs: 'Notificaciones del sistema',
+	permGranted: 'Permitidas: avisan con la pestaña en segundo plano',
+	permDefault: 'Se pedirá permiso al activarlas',
+	permDenied: 'Bloqueadas: permítelas en el icono junto a la dirección › Notificaciones',
+	permUnsupported: 'Este navegador no admite notificaciones',
+	permRefused: 'El navegador no ha dado permiso para notificar',
+	sound: 'Sonido',
+	soundHint: 'Tono corto al terminar una fase',
+	volume: 'Volumen',
+	test: 'Probar',
+	pomoAlerts: 'Avisos de Pomodoro',
+	pomoAlertsHint: 'Fin del foco, del descanso y del ciclo',
+	flowAlert: 'Aviso de descanso de Flowtime',
+	flowAlertHint: 'Cuando el descanso llega al del par',
+	breakReminder: 'Recordatorio de pausa',
+	breakReminderHint: 'Tras trabajo continuo en Flowtime',
+	off: 'Desactivado',
+	minutes: (n: number) => `${n} min`,
+
+	// Avisos de fin de fase
+	notices: 'Avisos',
+	focusEnded: 'Foco terminado',
+	restStarts: 'Empieza el descanso',
+	restNow: 'Hora de descansar',
+	restEnded: 'Descanso terminado',
+	focusStarts: 'Vuelta al foco',
+	focusNow: 'Hora de volver al foco',
+	cycleDone: 'Ciclo completado',
+	flowRestDone: (d: string) => `Descanso sugerido cumplido: ${d}`,
+	flowRestBody: 'Puedes volver al trabajo cuando quieras',
+	reminderTitle: (d: string) => `Llevas ${d} trabajando`,
+	reminderBody: 'Tómate una pausa',
+	startRest: 'Iniciar descanso',
+	startFocus: 'Iniciar foco',
+	backToWork: 'Volver al trabajo',
+	skip: 'Omitir',
 	// Fechas y horas
 	today: 'Hoy',
 	yesterday: 'Ayer',
@@ -171,7 +210,9 @@ const es = {
 		invalid_timezone: 'Zona horaria no válida',
 		pomo_work_range: 'El trabajo de Pomodoro debe estar entre 5 y 120 min',
 		pomo_rest_range: 'El descanso de Pomodoro debe estar entre 1 y 30 min',
-		pomo_cycles_range: 'Los ciclos deben estar entre 1 y 8'
+		pomo_cycles_range: 'Los ciclos deben estar entre 1 y 8',
+		sound_volume_range: 'El volumen debe estar entre 0 y 100',
+		invalid_break_reminder: 'El recordatorio de pausa debe ser 25, 50 o 90 min'
 	}
 };
 
@@ -289,6 +330,44 @@ const en: Dict = {
 	csvFile: 'flowtime-history.csv',
 	csvHeader: ['mode', 'start', 'work_min'],
 
+
+	notifications: 'Notifications',
+	systemNotifs: 'System notifications',
+	permGranted: 'Allowed: they alert you while the tab is in the background',
+	permDefault: 'Permission will be requested when you turn them on',
+	permDenied: 'Blocked: allow them from the icon next to the address › Notifications',
+	permUnsupported: 'This browser does not support notifications',
+	permRefused: 'The browser did not allow notifications',
+	sound: 'Sound',
+	soundHint: 'Short tone when a phase ends',
+	volume: 'Volume',
+	test: 'Test',
+	pomoAlerts: 'Pomodoro alerts',
+	pomoAlertsHint: 'End of focus, break and cycle',
+	flowAlert: 'Flowtime break alert',
+	flowAlertHint: 'When the break reaches the pair’s',
+	breakReminder: 'Break reminder',
+	breakReminderHint: 'After continuous work in Flowtime',
+	off: 'Off',
+	minutes: (n) => `${n} min`,
+
+	notices: 'Notices',
+	focusEnded: 'Focus finished',
+	restStarts: 'Your break starts now',
+	restNow: 'Time for a break',
+	restEnded: 'Break finished',
+	focusStarts: 'Back to focus',
+	focusNow: 'Time to get back to focus',
+	cycleDone: 'Cycle completed',
+	flowRestDone: (d) => `Suggested break reached: ${d}`,
+	flowRestBody: 'You can get back to work whenever you like',
+	reminderTitle: (d) => `You have been working for ${d}`,
+	reminderBody: 'Take a break',
+	startRest: 'Start break',
+	startFocus: 'Start focus',
+	backToWork: 'Back to work',
+	skip: 'Skip',
+
 	today: 'Today',
 	yesterday: 'Yesterday',
 	weekdays: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
@@ -334,7 +413,9 @@ const en: Dict = {
 		invalid_timezone: 'Invalid time zone',
 		pomo_work_range: 'Pomodoro work must be between 5 and 120 min',
 		pomo_rest_range: 'Pomodoro break must be between 1 and 30 min',
-		pomo_cycles_range: 'Cycles must be between 1 and 8'
+		pomo_cycles_range: 'Cycles must be between 1 and 8',
+		sound_volume_range: 'Volume must be between 0 and 100',
+		invalid_break_reminder: 'The break reminder must be 25, 50 or 90 min'
 	}
 };
 

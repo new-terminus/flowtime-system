@@ -79,7 +79,8 @@
 		busy = false;
 		pass = '';
 		ui.auth = false;
-		app.toast(i18n.t.hello(app.user?.name.split(' ')[0] ?? ''));
+		const first = app.user?.name.split(' ')[0] ?? '';
+		app.toast(() => i18n.t.hello(first));
 	}
 </script>
 

@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 // Service worker de la PWA: guarda en caché la aplicación para abrirla sin conexión.
-// La API (/api) nunca se guarda en caché.
+// La API (/api) nunca se guarda en caché. También abre la app al hacer clic en una notificación
+// de fin de fase (las crea la página con registration.showNotification; no hay push).
 import { self } from '$app/service-worker';
 import { immutable, assets } from '$app/manifest';
 import { version } from '$app/env';
@@ -44,4 +45,19 @@ self.addEventListener('fetch', (event) => {
 			fetch(req).catch(async () => (await caches.match(SHELL)) ?? Response.error())
 		);
 	}
+});
+
+// Clic en una notificación: enfoca una pestaña de la app y le pide abrir el módulo (sin recargar,
+// para no cortar la transición ni el estado); si no hay ninguna abierta, abre una nueva.
+self.addEventListener('notificationclick', (event) => {
+	event.notification.close();
+	const url = typeof event.notification.data?.url === 'string' ? event.notification.data.url : '/';
+	event.waitUntil(
+		self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (list) => {
+			const client = list.find((c) => new URL(c.url).origin === self.location.origin);
+			if (!client) return void (await self.clients.openWindow(url));
+			await client.focus();
+			client.postMessage({ type: 'open', url });
+		})
+	);
 });

@@ -50,16 +50,18 @@ const click = async (page, sel) => {
 	await settle(page);
 	await page.click(sel);
 };
-// Espera a que aparezca un aviso que empiece por `prefix` (o cualquiera si no se indica).
+// Espera a que aparezca un aviso que empiece por `prefix` (o cualquiera si no se indica) y
+// devuelve su texto. Puede haber hasta 3 avisos a la vez; se busca del más nuevo al más viejo.
 const toast = async (page, prefix = '') => {
+	const find = (p) =>
+		[...document.querySelectorAll('.toast .toast-msg')]
+			.map((e) => e.textContent.replace(/\s+/g, ' ').trim())
+			.reverse()
+			.find((t) => t.startsWith(p)) ?? null;
 	try {
-		await page.waitForFunction(
-			(p) => { const t = document.querySelector('.toast.show'); return t && t.textContent.trim().startsWith(p) && t.textContent.trim(); },
-			{ timeout: 6000 },
-			prefix
-		);
+		await page.waitForFunction(find, { timeout: 6000 }, prefix);
 	} catch {}
-	return text(page, '.toast');
+	return (await page.evaluate(find, prefix)) ?? (await page.evaluate(find, '')) ?? '';
 };
 const clearType = async (page, sel, value) => {
 	await settle(page);
@@ -173,7 +175,7 @@ await page.type('input[placeholder="Actual"]', 'secreto1');
 await page.type('input[placeholder="Nueva"]', 'nueva123');
 await click(page, '#pw-form button[type=submit]');
 ok('Configuración: contraseña actualizada', (await toast(page, 'Contraseña')) === 'Contraseña actualizada');
-ok('Configuración: contador de historial', (await text(page, '.card small')) === '3 sesiones');
+ok('Configuración: contador de historial', (await text(page, '[aria-labelledby="d-h"] small')) === '3 sesiones');
 await click(page, '[role=radio][aria-checked=false]:nth-child(2)'); // Domingo
 await shot(page, '09-configuracion-1100');
 
@@ -238,7 +240,7 @@ ok('Borrar historial pide confirmación', (await text(page, '.btn.danger')) === 
 await click(page, '.btn.danger');
 ok('Borrar historial', (await toast(page, 'Historial')) === 'Historial borrado');
 await sleep(300);
-ok('Historial vacío tras borrar', (await text(page, '.card small')) === '0 sesiones');
+ok('Historial vacío tras borrar', (await text(page, '[aria-labelledby="d-h"] small')) === '0 sesiones');
 await click(page, '#account-btn');
 await page.waitForSelector('#acct-menu');
 await shot(page, '18-menu-cuenta-400');
@@ -252,7 +254,7 @@ await page.close();
 // ---------------- Idiomas e inicio de semana ----------------
 
 // Palabras de la interfaz en español que no deben quedar con el inglés activo.
-const SPANISH = /\b(Inicio|Configuración|Mi cuenta|Cerrar|Trabajo|trabajo|Descanso|descanso|Historial|historial|Sesión|sesión|sesiones|Empezar|Iniciar|Abrir|Pares|Ajustes|Comenzar|Reiniciar|Reanudar|Pausar|Saltar|Menos|Más|Guardar|Guardado|Cancelar|Eliminar|Nombre|Correo|Contraseña|Idioma|Pantalla|Lunes|Domingo|Formato|Segundos|Encadenar|Datos|Borrar|Esta semana|Últimos|Hoy|Ayer|Entrar|Crear cuenta|Acceso|Navegación|en curso|En pausa|en pausa|Sin sesión|Cuenta|Temporizador|Ciclo|Ciclos|Completado|Pendiente|Nuevo par|Ver todo|Ver menos|Cambiar|Actual|Nueva|Aún|todavía|reciente)\b/;
+const SPANISH = /\b(Inicio|Configuración|Mi cuenta|Cerrar|Trabajo|trabajo|Descanso|descanso|Historial|historial|Sesión|sesión|sesiones|Empezar|Iniciar|Abrir|Pares|Ajustes|Comenzar|Reiniciar|Reanudar|Pausar|Saltar|Menos|Más|Guardar|Guardado|Cancelar|Eliminar|Nombre|Correo|Contraseña|Idioma|Pantalla|Lunes|Domingo|Formato|Segundos|Encadenar|Datos|Borrar|Esta semana|Últimos|Hoy|Ayer|Entrar|Crear cuenta|Acceso|Navegación|en curso|En pausa|en pausa|Sin sesión|Cuenta|Temporizador|Ciclo|Ciclos|Completado|Pendiente|Nuevo par|Ver todo|Ver menos|Cambiar|Actual|Nueva|Aún|todavía|reciente|Notificaciones|Sonido|Volumen|Probar|Avisos|Recordatorio|Desactivado|Omitir|Foco)\b/;
 
 // Texto visible y oculto (incluidas las etiquetas accesibles y la ventana cerrada) salvo las
 // opciones del selector de idioma, que muestran cada idioma en su propio nombre.
@@ -263,7 +265,7 @@ const leftovers = (page) =>
 		const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
 		for (let n = walk.nextNode(); n; n = walk.nextNode()) {
 			const el = n.parentElement;
-			if (!el || el.closest('option, script, style, .toast:not(.show)')) continue;
+			if (!el || el.closest('option, script, style')) continue;
 			const m = n.textContent.match(re);
 			if (m) found.add(`${m[0]} («${n.textContent.trim().slice(0, 40)}»)`);
 		}
@@ -385,7 +387,7 @@ async function i18nPass(width, height, tag) {
 	await shot(page, `32-en-flowtime-${width}`);
 	await click(page, 'button[aria-label="Cancel"]');
 	await click(page, 'button[aria-label="Finish and save session"]');
-	ok(`${tag}: aviso de guardado en inglés`, (await toast(page, 'Saved')).startsWith('Saved: '), await text(page, '.toast'));
+	ok(`${tag}: aviso de guardado en inglés`, (await toast(page, 'Saved')).startsWith('Saved: '), await toast(page));
 
 	// Pomodoro en inglés
 	await click(page, 'button.nav-item[title="Pomodoro"]');
@@ -657,6 +659,285 @@ if (process.env.DEMO) {
 	await click(p, 'button.nav-item[title="Inicio"]');
 	await p.waitForSelector('#h-home');
 	ok('Sin reducir movimiento: el cambio de vista usa View Transitions', (await p.evaluate(() => window.__vt)) === 1);
+	await ctx.close();
+}
+
+// ---------------- Texto a tamaño base y notificaciones ----------------
+{
+	const ctx = await browser.createBrowserContext();
+	const p = patch(await ctx.newPage());
+	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+	p.on('console', (m) => m.type() === 'error' && errors.push(`[console] ${m.text()}`));
+	await p.emulateTimezone('America/Lima');
+	// Notification API simulada (en headless no hay permisos reales). El permiso y la
+	// "pestaña oculta" viven en sessionStorage para sobrevivir a las recargas; cada página
+	// registra en window.__notes las notificaciones que muestra (API directa o service worker).
+	await p.evaluateOnNewDocument(() => {
+		window.__notes = [];
+		window.__asked = 0;
+		class FakeNotification {
+			constructor(title, opts) {
+				window.__notes.push({ title, body: opts?.body, via: 'api' });
+			}
+			close() {}
+			static get permission() {
+				return sessionStorage.getItem('perm') ?? 'default';
+			}
+			static async requestPermission() {
+				window.__asked++;
+				sessionStorage.setItem('perm', 'granted');
+				return 'granted';
+			}
+		}
+		window.Notification = FakeNotification;
+		if (window.ServiceWorkerRegistration) {
+			ServiceWorkerRegistration.prototype.showNotification = function (title, opts) {
+				window.__notes.push({ title, body: opts?.body, via: 'sw' });
+				return Promise.resolve();
+			};
+		}
+		Object.defineProperty(Document.prototype, 'visibilityState', {
+			configurable: true,
+			get: () => (sessionStorage.getItem('hidden') ? 'hidden' : 'visible')
+		});
+	});
+	await p.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+	const nmail = `notif${Date.now()}@ejemplo.com`;
+	const st = await p.evaluate(
+		(email) =>
+			fetch('/api/auth/signup', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ name: 'Iris', email, password: 'secreto1', timezone: 'America/Lima' })
+			}).then((r) => r.status),
+		nmail
+	);
+	ok('Notificaciones: cuenta de prueba creada', st === 201 || st === 200, String(st));
+
+	// 1. El texto no crece con la ventana; el diseño sí.
+	const measure = async (w, h) => {
+		await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
+		await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+		await sleep(300);
+		const home = await p.evaluate(() => {
+			const fs = (sel) => getComputedStyle(document.querySelector(sel)).fontSize;
+			return {
+				body: fs('body'),
+				h1: fs('main h1'),
+				nav: fs('.nav-item'),
+				section: fs('.panel-head h2'),
+				side: document.querySelector('.quick').getBoundingClientRect().width,
+				tile: document.querySelector('.qcard > .tile').getBoundingClientRect().width
+			};
+		});
+		await p.goto(BASE + '/flowtime', { waitUntil: 'networkidle0' });
+		await sleep(300);
+		const clock = await p.evaluate(() => {
+			const t = document.querySelector('.clock.work .time');
+			return { fs: parseFloat(getComputedStyle(t).fontSize), dial: document.querySelector('.clock.work .dial').getBoundingClientRect().width };
+		});
+		return { ...home, clock };
+	};
+	const m1280 = await measure(1280, 800);
+	const m1920 = await measure(1920, 1080);
+	ok(
+		'Escala: el tamaño de fuente del cuerpo es igual a 1280 y 1920 px',
+		m1280.body === m1920.body && m1280.body === '13px',
+		`${m1280.body} / ${m1920.body}`
+	);
+	ok(
+		'Escala: títulos, navegación y secciones no crecen',
+		m1280.h1 === m1920.h1 && m1280.nav === m1920.nav && m1280.section === m1920.section,
+		`h1 ${m1280.h1}/${m1920.h1}, nav ${m1280.nav}/${m1920.nav}, sección ${m1280.section}/${m1920.section}`
+	);
+	ok(
+		'Escala: los anchos de layout crecen de 1280 a 1920 px',
+		m1920.side > m1280.side * 1.15 && m1920.tile > m1280.tile * 1.1,
+		`columna ${m1280.side.toFixed(0)} → ${m1920.side.toFixed(0)}, casilla ${m1280.tile.toFixed(0)} → ${m1920.tile.toFixed(0)}`
+	);
+	const r1 = m1280.clock.fs / m1280.clock.dial;
+	const r2 = m1920.clock.fs / m1920.clock.dial;
+	ok(
+		'Escala: la cifra del reloj sigue proporcional a su anillo',
+		m1920.clock.dial > m1280.clock.dial && Math.abs(r1 - r2) < 0.005,
+		`${m1280.clock.fs.toFixed(1)}px/${m1280.clock.dial.toFixed(0)} → ${m1920.clock.fs.toFixed(1)}px/${m1920.clock.dial.toFixed(0)}`
+	);
+
+	// 2. Sección Notificaciones: valores por defecto, permiso solo al activar, persistencia.
+	await p.setViewport({ width: 1920, height: 1080, deviceScaleFactor: 1 });
+	await p.goto(BASE + '/configuracion', { waitUntil: 'networkidle0' });
+	await p.waitForSelector('#n-h');
+	const getSettings = () => p.evaluate(() => fetch('/api/settings').then((r) => r.json()));
+	const ui = () =>
+		p.evaluate(() => ({
+			title: document.querySelector('#n-h').textContent.trim(),
+			system: document.querySelector('#n-system').checked,
+			sound: document.querySelector('#n-sound').checked,
+			pomo: document.querySelector('#n-pomo').checked,
+			flow: document.querySelector('#n-flow').checked,
+			remind: document.querySelector('#n-remind').value,
+			vol: document.querySelector('#n-vol').value,
+			perm: document.querySelector('#perm-state').dataset.perm,
+			permText: document.querySelector('#perm-state').textContent.trim(),
+			asked: window.__asked
+		}));
+	const d = await ui();
+	ok(
+		'Notificaciones: sección con los valores por defecto',
+		d.title === 'Notificaciones' && !d.system && d.sound && d.pomo && d.flow && d.remind === '0' && d.vol === '60',
+		JSON.stringify(d)
+	);
+	ok('Notificaciones: no se pide permiso al cargar', d.asked === 0 && d.perm === 'default', `${d.asked} · ${d.permText}`);
+	await click(p, '#n-system');
+	await p.waitForFunction(() => document.querySelector('#perm-state').dataset.perm === 'granted');
+	await click(p, '#n-sound');
+	await click(p, '#n-flow');
+	await p.select('#n-remind', '50');
+	await p.$eval('#n-vol', (e) => {
+		e.value = '35';
+		e.dispatchEvent(new Event('input', { bubbles: true }));
+		e.dispatchEvent(new Event('change', { bubbles: true }));
+	});
+	await sleep(800);
+	const a = await ui();
+	ok('Notificaciones: el permiso se pide al activar la opción', a.asked === 1 && a.system && a.perm === 'granted', `${a.asked} · ${a.permText}`);
+	await shot(p, '70-notificaciones-configuracion-1920');
+	await p.reload({ waitUntil: 'networkidle0' });
+	await p.waitForSelector('#n-h');
+	await sleep(300);
+	const b = await ui();
+	const sv = await getSettings();
+	ok(
+		'Notificaciones: las opciones persisten tras recargar',
+		b.system && !b.sound && b.pomo && !b.flow && b.remind === '50' && b.vol === '35',
+		JSON.stringify(b)
+	);
+	ok(
+		'Notificaciones: guardadas en la API',
+		sv.notify_system === true && sv.notify_sound === false && sv.notify_flow === false && sv.break_reminder_min === 50 && sv.sound_volume === 35 && sv.notify_pomo === true,
+		JSON.stringify(sv)
+	);
+
+	// 3. Cambio de idioma inmediato en esas cadenas (y pila de avisos: sin duplicados, máx. 3).
+	for (const v of ['flow', 'pomo', 'home', 'flow']) {
+		await p.select('#pref-start', v);
+		await sleep(120);
+	}
+	const stack = await p.$$eval('.toast .toast-msg', (els) => els.map((e) => e.textContent.trim()));
+	ok('Avisos: sin duplicados', stack.length === 3 && new Set(stack).size === 3, JSON.stringify(stack));
+	await p.select('#pref-lang', 'en');
+	await p.waitForFunction(() => document.querySelector('#n-h').textContent.trim() === 'Notifications');
+	const stack2 = await p.$$eval('.toast', (els) => els.length);
+	ok('Avisos: como mucho 3 a la vez', stack2 === 3, String(stack2));
+	const en = await p.evaluate(() => ({
+		title: document.querySelector('#n-h').textContent.trim(),
+		rows: [...document.querySelectorAll('[aria-labelledby="n-h"] .row-l')].map((e) => e.textContent.trim()),
+		off: document.querySelector('#n-remind option[value="0"]').textContent.trim(),
+		m50: document.querySelector('#n-remind option[value="50"]').textContent.trim(),
+		test: document.querySelector('#n-test').textContent.trim(),
+		perm: document.querySelector('#perm-state').textContent.trim(),
+		// Los avisos visibles también siguen el idioma.
+		toasts: [...document.querySelectorAll('.toast .toast-msg')].map((e) => e.textContent.trim())
+	}));
+	ok(
+		'Idioma: la sección Notificaciones cambia a inglés al instante',
+		en.title === 'Notifications' && en.rows[0].startsWith('System notifications') && en.rows.some((r) => r.startsWith('Break reminder')) && en.off === 'Off' && en.m50 === '50 min' && en.test === 'Test' && en.perm.startsWith('Allowed'),
+		JSON.stringify(en)
+	);
+	ok('Idioma: sin texto en español en la sección ni en los avisos visibles', !SPANISH.test(en.rows.join(' ') + en.perm) && !/Desactivado|Probar|Sonido|Volumen|Avisos|Se abrir/.test(JSON.stringify(en)), JSON.stringify(en.rows) + ' ' + JSON.stringify(en.toasts));
+	await p.select('#pref-lang', 'es');
+	await p.waitForFunction(() => document.querySelector('#n-h').textContent.trim() === 'Notificaciones');
+	ok('Idioma: vuelta a español en Notificaciones', (await p.$eval('#n-remind option[value="0"]', (e) => e.textContent.trim())) === 'Desactivado');
+
+	// 4. Fin de fase de Pomodoro con duraciones cortas: el estado del reloj se prepara en
+	// localStorage (el mínimo configurable es 5 min) con 3 s de foco por delante.
+	const shortPomo = (ms) =>
+		p.evaluate((ms) => {
+			const t = Date.now();
+			localStorage.setItem(
+				'flowtime.timers',
+				JSON.stringify({
+					v: 1,
+					flow: { active: null, since: 0, totals: { work: 0, rest: 0 }, start: 0 },
+					pomo: { phase: 'work', cycle: 1, len: ms, left: ms, running: true, endAt: t + ms, workDone: 0, restDone: 0, cyclesDone: 0, start: t, done: false }
+				})
+			);
+		}, ms);
+	await shortPomo(3000);
+	await p.goto(BASE + '/pomodoro', { waitUntil: 'networkidle0' });
+	await p.waitForSelector('.toast.phase', { timeout: 8000 });
+	await sleep(300);
+	const ph = await p.evaluate(() => {
+		const t = document.querySelector('.toast.phase');
+		return {
+			msg: t.querySelector('.toast-msg').textContent.replace(/\s+/g, ' ').trim(),
+			live: t.closest('ol').getAttribute('aria-live'),
+			actions: [...t.querySelectorAll('.toast-acts button')].map((b) => b.textContent.trim()),
+			phase: document.querySelector('.stage .phase').textContent.trim(),
+			notes: window.__notes.length
+		};
+	});
+	ok('Pomodoro: aviso al terminar el foco', ph.msg.startsWith('Foco terminado') && ph.msg.includes('Empieza el descanso') && ph.phase === 'Descanso', JSON.stringify(ph));
+	ok('Pomodoro: el fin de fase se anuncia con aria-live="assertive"', ph.live === 'assertive');
+	ok('Pomodoro: con la pestaña visible no hay notificación del sistema', ph.notes === 0, String(ph.notes));
+	await shot(p, '70-toast-fin-de-fase-1920');
+	await p.screenshot({ path: `${OUT}/70-toast-fin-de-fase-recorte.png`, clip: { x: 667, y: 900, width: 800, height: 180 } });
+	await click(p, '.toast.phase .toast-acts button');
+	await sleep(300);
+	ok('Pomodoro: la acción Omitir del aviso salta el descanso', ph.actions.includes('Omitir') && (await text(p, '.stage .phase')) === 'Trabajo' && !(await p.$('.toast.phase')));
+
+	// Pestaña oculta: además del toast sale la notificación del sistema (y solo una vez).
+	await p.evaluate(() => sessionStorage.setItem('hidden', '1'));
+	await shortPomo(2500);
+	await p.goto(BASE + '/pomodoro', { waitUntil: 'networkidle0' });
+	await p.waitForSelector('.toast.phase', { timeout: 8000 });
+	await sleep(800);
+	const notes = await p.evaluate(() => window.__notes);
+	ok('Pomodoro: con la pestaña oculta sale una notificación del sistema', notes.length === 1 && notes[0].title === 'Foco terminado', JSON.stringify(notes));
+	// Al recargar (o volver a la pestaña) el aviso ya dado no se repite.
+	await p.evaluate(() => sessionStorage.removeItem('hidden'));
+	await p.reload({ waitUntil: 'networkidle0' });
+	await sleep(1500);
+	const again = await p.evaluate(() => ({ notes: window.__notes.length, toast: !!document.querySelector('.toast.phase') }));
+	ok('Pomodoro: un aviso vencido no se repite tras recargar', again.notes === 0 && !again.toast, JSON.stringify(again));
+
+	// 5. Flowtime: aviso al llegar al descanso del par (90/30 por defecto) y recordatorio de
+	// pausa tras 50 min de trabajo continuo, preparados a 2 s de cumplirse.
+	await p.evaluate(() =>
+		fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notify_flow: true }) })
+	);
+	const shortFlow = (active, totals, sinceAgo) =>
+		p.evaluate(
+			(active, totals, sinceAgo) => {
+				const t = Date.now();
+				localStorage.setItem(
+					'flowtime.timers',
+					JSON.stringify({
+						v: 1,
+						flow: { active, since: t - sinceAgo, totals, start: t - 3600000 },
+						pomo: { phase: 'work', cycle: 1, len: 1500000, left: 1500000, running: false, endAt: 0, workDone: 0, restDone: 0, cyclesDone: 0, start: 0, done: false }
+					})
+				);
+			},
+			active,
+			totals,
+			sinceAgo
+		);
+	await shortFlow('rest', { work: 3000000, rest: 30 * 60000 - 2000 }, 0);
+	await p.goto(BASE + '/flowtime', { waitUntil: 'networkidle0' });
+	await p.waitForSelector('.toast.phase', { timeout: 8000 });
+	const fr = await p.$eval('.toast.phase', (t) => ({ msg: t.querySelector('.toast-msg').textContent.replace(/\s+/g, ' ').trim(), act: t.querySelector('.toast-acts button')?.textContent.trim() }));
+	ok('Flowtime: aviso al cumplir el descanso sugerido del par', fr.msg.startsWith('Descanso sugerido cumplido: 30 min') && fr.act === 'Volver al trabajo', JSON.stringify(fr));
+	await click(p, '.toast.phase .toast-acts button');
+	await sleep(300);
+	ok('Flowtime: la acción del aviso vuelve al trabajo', !!(await p.$('.clock.work.on')));
+	await shortFlow('work', { work: 0, rest: 0 }, 50 * 60000 - 2000);
+	await p.goto(BASE + '/flowtime', { waitUntil: 'networkidle0' });
+	await p.waitForSelector('.toast.phase', { timeout: 8000 });
+	const rm = await p.$eval('.toast.phase .toast-msg', (e) => e.textContent.replace(/\s+/g, ' ').trim());
+	ok('Flowtime: recordatorio de pausa tras 50 min de trabajo continuo', rm.startsWith('Llevas 50 min trabajando'), rm);
+	await p.evaluate(() => localStorage.removeItem('flowtime.timers'));
 	await ctx.close();
 }
 

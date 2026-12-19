@@ -10,6 +10,25 @@ const KEY = 'flowtime.timers';
 
 export type Phase = 'work' | 'rest';
 
+/**
+ * Evento de un reloj que puede generar un aviso (ver notify.svelte.ts).
+ * `at` es el instante en que ocurrió (no cuando se detectó) y `key` lo identifica para no
+ * avisar dos veces del mismo, aunque se detecte de nuevo tras una recarga o en otra pestaña.
+ */
+export interface TimerEvent {
+	type: 'pomoWorkEnd' | 'pomoRestEnd' | 'pomoComplete' | 'flowRest' | 'flowReminder';
+	at: number;
+	key: string;
+	/** Trabajo acumulado (pomoComplete) o minutos del aviso (flowRest, flowReminder). */
+	value: number;
+}
+
+let onEvent: (e: TimerEvent) => void = () => {};
+/** Registra quién recibe los eventos de los relojes (el sistema de notificaciones). */
+export function onTimerEvent(fn: (e: TimerEvent) => void) {
+	onEvent = fn;
+}
+
 /** Mínimo de trabajo para guardar una sesión (igual que la maqueta). */
 const MIN_SAVE_MS = 1000;
 
@@ -84,12 +103,43 @@ class Flow {
 				rest_seconds: secs(rest),
 				cycles_completed: 0
 			});
-			app.toast(synced ? i18n.t.saved(durMs(work)) : i18n.t.savedLocal(durMs(work)));
+			app.toast(() => (synced ? i18n.t.saved(durMs(work)) : i18n.t.savedLocal(durMs(work))), { kind: 'ok' });
 		}
 	}
 
 	get live() {
 		return !!this.start;
+	}
+
+	/** Descanso sugerido: el del par seleccionado (el anillo de descanso se completa ahí). */
+	get restGoal() {
+		return (app.selected?.rest_min ?? 0) * MIN;
+	}
+
+	/**
+	 * Próximo instante en que hay que avisar (descanso sugerido o recordatorio de pausa), o 0.
+	 * Sirve para programar un temporizador exacto aunque setInterval vaya ralentizado.
+	 */
+	nextDue() {
+		if (this.active === 'rest' && app.settings.notify_flow && this.restGoal) {
+			const left = this.restGoal - this.totals.rest;
+			if (left > 0) return this.since + left;
+		}
+		if (this.active === 'work' && app.settings.break_reminder_min) return this.since + app.settings.break_reminder_min * MIN;
+		return 0;
+	}
+
+	/** Comprueba los avisos de Flowtime en el instante t. */
+	check(t: number): TimerEvent | null {
+		if (this.active === 'rest' && app.settings.notify_flow && this.restGoal) {
+			const over = this.elapsed('rest', t) - this.restGoal;
+			if (over >= 0) return { type: 'flowRest', at: t - over, key: `flow-rest:${this.start}:${this.restGoal}`, value: this.restGoal / MIN };
+		}
+		const m = app.settings.break_reminder_min;
+		if (this.active === 'work' && m && t - this.since >= m * MIN) {
+			return { type: 'flowReminder', at: this.since + m * MIN, key: `flow-remind:${this.since}:${m}`, value: m };
+		}
+		return null;
 	}
 }
 
@@ -180,14 +230,19 @@ class Pomo {
 	 * siguiente empieza justo donde acabó la anterior (aunque la pestaña estuviera cerrada)
 	 * y solo sigue en marcha si está activado "Encadenar fases".
 	 */
-	next(natural: boolean) {
+	next(natural: boolean): TimerEvent | null {
 		const t = natural ? this.endAt : Date.now();
 		const left = natural ? 0 : this.leftAt(t);
 		this.start ||= t;
+		const key = `pomo:${this.start}:${t}`;
 		if (this.phase === 'work') {
 			this.workDone += this.len - left;
 			this.cyclesDone++;
-			if (this.cycle >= app.settings.pomo_cycles) return this.complete(t);
+			if (this.cycle >= app.settings.pomo_cycles) {
+				const work = this.workDone;
+				this.complete(t, natural);
+				return natural ? { type: 'pomoComplete', at: t, key, value: work } : null;
+			}
 			this.phase = 'rest';
 		} else {
 			this.restDone += this.len - left;
@@ -198,9 +253,15 @@ class Pomo {
 		this.running = this.running && (!natural || app.settings.chain_phases);
 		if (this.running) this.endAt = t + this.len;
 		persist();
+		if (!natural) return null;
+		return { type: this.phase === 'rest' ? 'pomoWorkEnd' : 'pomoRestEnd', at: t, key, value: 0 };
 	}
 
-	async complete(t: number) {
+	/**
+	 * Termina el Pomodoro y guarda la sesión. Si terminó solo (`natural`), el aviso lo da el
+	 * sistema de notificaciones; si se saltó a mano la última fase, un aviso normal.
+	 */
+	async complete(t: number, natural = false) {
 		this.running = false;
 		this.left = 0;
 		this.done = true;
@@ -216,7 +277,7 @@ class Pomo {
 				cycles_completed: this.cyclesDone
 			});
 		}
-		app.toast(i18n.t.pomoDone(durMs(work)));
+		if (!natural) app.toast(() => i18n.t.pomoDone(durMs(work)), { kind: 'ok' });
 	}
 
 	/** Botón de detener: guarda lo hecho hasta ahora y vuelve al principio. */
@@ -236,7 +297,7 @@ class Pomo {
 		persist();
 		if (work >= MIN_SAVE_MS) {
 			const synced = await app.saveSession(s);
-			app.toast(synced ? i18n.t.saved(durMs(work)) : i18n.t.savedLocal(durMs(work)));
+			app.toast(() => (synced ? i18n.t.saved(durMs(work)) : i18n.t.savedLocal(durMs(work))), { kind: 'ok' });
 		}
 	}
 
@@ -301,9 +362,23 @@ export function restoreTimers() {
 	}
 }
 
-/** Se llama en cada tick: avanza las fases de Pomodoro que hayan llegado a cero. */
+/**
+ * Se llama en cada tick, al volver a la pestaña y a la hora exacta del próximo aviso: avanza las
+ * fases de Pomodoro que hayan llegado a cero y comprueba los avisos de Flowtime. Si se han
+ * acumulado varias fases (pestaña cerrada o dormida), solo se avisa de la última.
+ */
 export function tickTimers() {
 	app.now = Date.now();
 	let guard = 0;
-	while (pomo.running && pomo.endAt <= app.now && guard++ < 100) pomo.next(true);
+	let last: TimerEvent | null = null;
+	while (pomo.running && pomo.endAt <= app.now && guard++ < 100) last = pomo.next(true) ?? last;
+	if (last) onEvent(last);
+	const f = flow.check(app.now);
+	if (f) onEvent(f);
+}
+
+/** Próximo instante en que un reloj debe avisar (0 si ninguno). */
+export function nextDue() {
+	const due = [pomo.running ? pomo.endAt : 0, flow.nextDue()].filter(Boolean);
+	return due.length ? Math.min(...due) : 0;
 }

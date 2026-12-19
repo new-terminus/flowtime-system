@@ -255,7 +255,7 @@ form.add { display:grid; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-
 .sel select:hover { border-color:#4a3466 }
 .sel select:focus-visible { outline:2px solid #bda4f8; outline-offset:2px }
 .sel .i { position:absolute; right:var(--s-2); width:1.3rem; height:1.3rem; color:#9d8ab8; pointer-events:none }
-.row-actions { display:flex; gap:var(--s-2) }
+.row-actions { display:flex; align-items:center; gap:var(--s-2) }
 .btn:disabled { opacity:.4; cursor:default }
 .avatar { display:grid; place-items:center; flex:none; width:4rem; height:4rem; border:1px solid #9249fa; border-radius:50%; background:linear-gradient(140deg,#7019e9,#3d1880); font-weight:650; color:#fff }
 .who { flex:1; min-width:0 }
@@ -270,6 +270,16 @@ form.add { display:grid; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-
 .switch::before { content:""; position:absolute; top:2px; left:2px; width:1.4rem; height:1.4rem; border-radius:50%; background:#cfc4de; transition:translate .15s }
 .switch:checked { background:#7019e9; border-color:#9249fa }
 .switch:checked::before { translate:1.4rem 0; background:#fff }
+/* Volumen: pista con el tramo activo en violeta (--v) y la cifra al lado */
+.vol { display:flex; flex:0 1 30rem; align-items:center; gap:var(--s-3); min-width:0 }
+.vol input { flex:1; min-width:0; height:2rem; margin:0; appearance:none; background:none; cursor:pointer }
+.vol input::-webkit-slider-runnable-track { height:.5rem; border-radius:.3rem; background:linear-gradient(90deg,#7019e9 var(--v),#2a2333 var(--v)) }
+.vol input::-moz-range-track { height:.5rem; border-radius:.3rem; background:linear-gradient(90deg,#7019e9 var(--v),#2a2333 var(--v)) }
+.vol input::-webkit-slider-thumb { appearance:none; width:1.6rem; height:1.6rem; margin-top:-.55rem; border:2px solid #9249fa; border-radius:50%; background:#fff }
+.vol input::-moz-range-thumb { width:1.6rem; height:1.6rem; border:2px solid #9249fa; border-radius:50%; background:#fff }
+.vol input:disabled { opacity:.4; cursor:default }
+.vol input:focus-visible { outline:2px solid #bda4f8; outline-offset:2px }
+.vol output { min-width:3ch; color:#b7aac9; font-size:var(--fs-small); font-variant-numeric:tabular-nums; text-align:right }
 .seg { display:inline-flex; flex:none; padding:2px; border:1px solid #2c2236; border-radius:.8rem; background:#100e13 }
 .seg button { padding:var(--s-1) var(--s-3); border:0; border-radius:.6rem; background:none; color:#b7aac9; font-size:var(--fs-small); font-weight:var(--fw-strong); cursor:pointer; transition:background .15s,color .15s }
 .seg button[aria-checked="true"],.seg button[aria-selected="true"] { background:#7019e9; color:#fff }
@@ -316,8 +326,26 @@ form.add { display:grid; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-
 .mi.danger:hover { background:#2a1620 }
 .mi.armed,.mi.armed:hover,.mi.armed .i { background:#a3264d; color:#fff }
 
-.toast { position:absolute; z-index:6; left:50%; bottom:var(--s-4); translate:-50% .8rem; padding:var(--s-2) var(--s-4); border:1px solid #3d2b55; border-radius:999px; background:#1c1428; color:#efe6fb; font-size:var(--fs-small); white-space:nowrap; opacity:0; pointer-events:none; transition:opacity .2s,translate .2s }
-.toast.show { opacity:1; translate:-50% 0 }
+/* Avisos: una sola pila abajo, centrada sobre el contenido (sin tapar la barra lateral), como
+   mucho 3. Fin de fase con el brillo violeta de
+   las tarjetas activas; errores en rosa. Texto en tamaño base. */
+.toasts { --aside:16.5rem; position:fixed; z-index:8; left:calc(var(--aside) + (100vw - var(--aside)) / 2); bottom:calc(var(--s-4) + env(safe-area-inset-bottom)); translate:-50% 0; display:grid; gap:var(--s-2); width:max-content; max-width:min(52rem,calc(100vw - var(--aside) - 2.4rem)); pointer-events:none }
+.toasts ol { display:grid; gap:var(--s-2); margin:0; padding:0; list-style:none }
+.toasts ol:empty { display:none }
+.toast { display:flex; align-items:center; gap:var(--s-3); padding:var(--s-2) var(--s-4) var(--s-2) var(--s-2); border:1px solid #3d2b55; border-radius:var(--inset-r); background:#1c1428; box-shadow:0 1.4rem 3.4rem -1rem #000c; color:#efe6fb; font-size:var(--fs-body); animation:toast-in .22s var(--ease) both }
+.toast-ic { display:grid; place-items:center; flex:none; width:2.8rem; height:2.8rem; border:1px solid #3d2b55; border-radius:.8rem; background:#201731; color:#bda4f8 }
+.toast-ic .i { width:1.5rem; height:1.5rem }
+.toast-msg { flex:1; display:grid; min-width:0; line-height:1.35 }
+.toast-msg strong { font-weight:var(--fw-strong); color:#fff }
+.toast-msg strong + span { color:#b8aec6; font-size:var(--fs-small) }
+.toast-acts { display:flex; flex:none; gap:var(--s-1) }
+.toast-acts .btn { min-height:2.8rem }
+.toast-x { flex:none; width:2.8rem; height:2.8rem; border-color:transparent; color:#9d8ab8 }
+.toast.phase { padding-right:var(--s-2); pointer-events:auto; border-color:var(--on-bd); box-shadow:var(--on-glow),0 1.4rem 3.4rem -1rem #000c }
+.toast.phase .toast-ic { border-color:#9249fa; background:#7019e9; color:#fff }
+.toast.error { border-color:#4a2433; background:#1d1116 }
+.toast.error .toast-ic { border-color:#4a2433; background:#2a1620; color:#ffb3c6 }
+@keyframes toast-in { from { opacity:0; translate:0 .8rem } }
 
 /* ---- Cambio de vista ----
    Con View Transitions (onNavigate en +layout.svelte) solo se anima el contenido de <main>
@@ -336,6 +364,7 @@ form.add { display:grid; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*) { animation:none !important }
   .no-vt .view { animation:none }
   .nav-ind,.ready .arc { transition:none }
+  .toast { animation:none }
 }
 
 /* Adaptación al ancho */
@@ -347,6 +376,7 @@ form.add { display:grid; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-
 }
 @container app (max-width:780px) {
   .app { grid-template-columns:5.2rem minmax(0,1fr) }
+  .toasts { --aside:5.2rem }
   aside { padding-inline:var(--s-3); align-items:center }
   .nav-item,.account { justify-content:center; width:auto }
   .label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
@@ -364,6 +394,10 @@ form.add { display:grid; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-
   .row { flex-wrap:wrap }
   .inline { flex-basis:100% }
   .in { max-width:none }
+  .row > .row-actions,.row > .sel { margin-left:auto }
+  .vol { flex-basis:100% }
+  .toast { flex-wrap:wrap }
+  .toast-acts { order:3; width:100%; justify-content:flex-end }
 }
 
 /* ---- Ajustes para la app a pantalla completa ---- */
@@ -371,8 +405,7 @@ html,body { background:#0c0c0c; color-scheme:dark }
 body { min-height:100dvh }
 .app { min-height:100dvh; border-radius:0 }
 aside { position:sticky; top:0; height:100dvh }
-.toast,.menu { position:fixed }
-.toast { bottom:calc(var(--s-4) + env(safe-area-inset-bottom)) }
+.menu { position:fixed }
 .btn:disabled:hover { background:#1a1324; border-color:#3d2b55 }
 .btn.danger:disabled:hover { border-color:#4a2433; background:#1d1116 }
 .loading { opacity:.6 }

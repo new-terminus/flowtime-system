@@ -6,6 +6,7 @@
 	import { okEmail } from '#lib/format.ts';
 	import { ApiError, type Settings } from '#lib/api.ts';
 	import { errorText, i18n, LANG_NAMES, LANGS, type Lang } from '#lib/i18n.svelte.ts';
+	import { notify } from '#lib/notify.svelte.ts';
 
 	const t = $derived(i18n.t);
 
@@ -62,7 +63,7 @@
 			return fail(e, k);
 		}
 		(k === 'name' ? nameEl : emailEl)?.blur();
-		app.toast(k === 'name' ? i18n.t.nameUpdated : i18n.t.emailUpdated);
+		app.toast(() => (k === 'name' ? i18n.t.nameUpdated : i18n.t.emailUpdated));
 	}
 
 	function escField(e: KeyboardEvent, k: 'name' | 'email') {
@@ -91,11 +92,35 @@
 			return fail(e, e instanceof ApiError && e.code === 'new_password_too_short' ? 'new' : 'cur');
 		}
 		await setPw(false);
-		app.toast(i18n.t.passwordUpdated);
+		app.toast(() => i18n.t.passwordUpdated);
 	}
 
 	function set<K extends keyof Settings>(k: K, v: Settings[K]) {
 		app.updateSettings({ [k]: v } as Partial<Settings>);
+	}
+
+	// ---------- Notificaciones ----------
+
+	const REMINDERS = [0, 25, 50, 90] as const;
+	const perm = $derived(notify.permission);
+	const permText = $derived(
+		{ granted: t.permGranted, default: t.permDefault, denied: t.permDenied, unsupported: t.permUnsupported }[perm]
+	);
+	/** El interruptor solo se ve activado si además hay permiso. */
+	const systemOn = $derived(app.settings.notify_system && perm === 'granted');
+	let vol = $state(60);
+	$effect.pre(() => {
+		vol = app.settings.sound_volume;
+	});
+
+	// El permiso se pide aquí, al activar la opción, nunca al cargar la app.
+	async function toggleSystem(e: Event & { currentTarget: HTMLInputElement }) {
+		const el = e.currentTarget;
+		if (!el.checked) return set('notify_system', false);
+		const granted = perm === 'granted' || (await notify.requestPermission());
+		el.checked = granted;
+		if (granted) set('notify_system', true);
+		else app.toast(() => i18n.t.permRefused, { kind: 'error', key: 'perm' });
 	}
 
 	function exportCsv() {
@@ -117,7 +142,8 @@
 			a.click();
 			setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 		}
-		app.toast(t.exported(n));
+		const count = n;
+		app.toast(() => i18n.t.exported(count));
 	}
 
 	// Borrar pide confirmación: el primer clic arma el botón durante 4 s.
@@ -130,7 +156,7 @@
 		clearTimeout(armTimer);
 		armed = false;
 		await app.clearHistory();
-		app.toast(i18n.t.cleared);
+		app.toast(() => i18n.t.cleared);
 	}
 </script>
 
@@ -219,7 +245,7 @@
 						onchange={(e) => {
 							const v = e.currentTarget.value as Lang;
 							set('lang', v);
-							app.toast(i18n.t.languageSet(LANG_NAMES[v]));
+							app.toast(() => i18n.t.languageSet(LANG_NAMES[v]));
 						}}
 					>
 						{#each LANGS as v (v)}<option value={v} lang={v}>{LANG_NAMES[v]}</option>{/each}
@@ -236,7 +262,7 @@
 						onchange={(e) => {
 							const v = e.currentTarget.value as Settings['start_view'];
 							set('start_view', v);
-							app.toast(i18n.t.willOpen(VIEWS[v]));
+							app.toast(() => i18n.t.willOpen(VIEWS[v]));
 						}}
 					>
 						{#each Object.entries(VIEWS) as [v, label] (v)}<option value={v}>{label}</option>{/each}
@@ -272,6 +298,65 @@
 			</label>
 		</section>
 
+		<section class="card" aria-labelledby="n-h">
+			<h2 id="n-h">{t.notifications}</h2>
+			<label class="row">
+				<span class="row-l"><Icon name="bell" /><span>{t.systemNotifs}<small id="perm-state" data-perm={perm}>{permText}</small></span></span>
+				<input
+					type="checkbox"
+					role="switch"
+					class="switch"
+					id="n-system"
+					aria-describedby="perm-state"
+					checked={systemOn}
+					disabled={perm === 'unsupported'}
+					onchange={toggleSystem}
+				/>
+			</label>
+			<div class="row">
+				<label class="row-l" for="n-sound"><Icon name="vol" /><span>{t.sound}<small>{t.soundHint}</small></span></label>
+				<input type="checkbox" role="switch" class="switch" id="n-sound" checked={app.settings.notify_sound} onchange={(e) => set('notify_sound', e.currentTarget.checked)} />
+			</div>
+			<div class="row">
+				<label class="row-l" for="n-vol"><Icon name="wave" />{t.volume}</label>
+				<span class="vol">
+					<input
+						type="range"
+						id="n-vol"
+						min="0"
+						max="100"
+						step="5"
+						bind:value={vol}
+						disabled={!app.settings.notify_sound}
+						style:--v="{vol}%"
+						onchange={() => set('sound_volume', vol)}
+					/>
+					<output for="n-vol">{vol}</output>
+					<button type="button" class="btn" id="n-test" disabled={!app.settings.notify_sound} onclick={() => notify.test(vol)}>{t.test}</button>
+				</span>
+			</div>
+			<label class="row">
+				<span class="row-l"><Icon name="pomo" /><span>{t.pomoAlerts}<small>{t.pomoAlertsHint}</small></span></span>
+				<input type="checkbox" role="switch" class="switch" id="n-pomo" checked={app.settings.notify_pomo} onchange={(e) => set('notify_pomo', e.currentTarget.checked)} />
+			</label>
+			<label class="row">
+				<span class="row-l"><Icon name="rest" /><span>{t.flowAlert}<small>{t.flowAlertHint}</small></span></span>
+				<input type="checkbox" role="switch" class="switch" id="n-flow" checked={app.settings.notify_flow} onchange={(e) => set('notify_flow', e.currentTarget.checked)} />
+			</label>
+			<div class="row">
+				<label class="row-l" for="n-remind"><Icon name="clock" /><span>{t.breakReminder}<small>{t.breakReminderHint}</small></span></label>
+				<span class="sel">
+					<select
+						id="n-remind"
+						value={app.settings.break_reminder_min}
+						onchange={(e) => set('break_reminder_min', Number(e.currentTarget.value) as Settings['break_reminder_min'])}
+					>
+						{#each REMINDERS as m (m)}<option value={m}>{m ? t.minutes(m) : t.off}</option>{/each}
+					</select>
+					<Icon name="chev" />
+				</span>
+			</div>
+		</section>
 		<section class="card" aria-labelledby="d-h">
 			<h2 id="d-h">{t.data}</h2>
 			<div class="row">
