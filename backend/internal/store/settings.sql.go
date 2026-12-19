@@ -10,18 +10,19 @@ import (
 )
 
 const createSettings = `-- name: CreateSettings :one
-INSERT INTO settings (user_id, timezone)
-VALUES ($1, $2)
+INSERT INTO settings (user_id, timezone, lang)
+VALUES ($1, $2, $3)
 RETURNING user_id, lang, start_view, week_start, h12, show_seconds, chain_phases, timezone, pomo_work_min, pomo_rest_min, pomo_cycles, notify_system, notify_sound, sound_volume, notify_pomo, notify_flow, break_reminder_min, sound_tone, sound_repeat
 `
 
 type CreateSettingsParams struct {
 	UserID   int64
 	Timezone string
+	Lang     string
 }
 
 func (q *Queries) CreateSettings(ctx context.Context, arg CreateSettingsParams) (Setting, error) {
-	row := q.db.QueryRow(ctx, createSettings, arg.UserID, arg.Timezone)
+	row := q.db.QueryRow(ctx, createSettings, arg.UserID, arg.Timezone, arg.Lang)
 	var i Setting
 	err := row.Scan(
 		&i.UserID,

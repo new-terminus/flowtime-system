@@ -135,7 +135,7 @@ func seed(ctx context.Context, pool *pgxpool.Pool) error {
 		if err != nil {
 			return err
 		}
-		if _, err := q.CreateSettings(ctx, store.CreateSettingsParams{UserID: u.ID, Timezone: tz}); err != nil {
+		if _, err := q.CreateSettings(ctx, store.CreateSettingsParams{UserID: u.ID, Timezone: tz, Lang: "es"}); err != nil {
 			return err
 		}
 		if err := api.CreateDefaultPairs(ctx, q, u.ID); err != nil {

@@ -1,6 +1,6 @@
 -- name: CreateSettings :one
-INSERT INTO settings (user_id, timezone)
-VALUES ($1, $2)
+INSERT INTO settings (user_id, timezone, lang)
+VALUES ($1, $2, $3)
 RETURNING *;
 
 -- name: GetSettings :one

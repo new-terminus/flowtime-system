@@ -66,17 +66,35 @@ func CreateDefaultPairs(ctx context.Context, q *store.Queries, userID int64) err
 
 // ---------- Registro, acceso y salida ----------
 
+// signupLang valida el idioma opcional del registro: vacío equivale a español (el DEFAULT de
+// la base); fuera de es y en es un error.
+func signupLang(v string) (string, *fieldErr) {
+	switch v {
+	case "":
+		return "es", nil
+	case "es", "en":
+		return v, nil
+	}
+	return "", &fieldErr{"invalid_lang", "Idioma no válido"}
+}
+
 func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name     string `json:"name"`
 		Email    string `json:"email"`
 		Password string `json:"password"`
 		Timezone string `json:"timezone"`
+		// Idioma elegido en la presentación antes de crear la cuenta (opcional).
+		Lang string `json:"lang"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	name, ferr := validName(in.Name)
+	lang, ferr := signupLang(in.Lang)
+	var name string
+	if ferr == nil {
+		name, ferr = validName(in.Name)
+	}
 	if ferr == nil {
 		in.Email, ferr = validEmail(in.Email)
 	}
@@ -104,7 +122,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if _, err := q.CreateSettings(r.Context(), store.CreateSettingsParams{UserID: user.ID, Timezone: tz}); err != nil {
+		if _, err := q.CreateSettings(r.Context(), store.CreateSettingsParams{UserID: user.ID, Timezone: tz, Lang: lang}); err != nil {
 			return err
 		}
 		return CreateDefaultPairs(r.Context(), q, user.ID)

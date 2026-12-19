@@ -120,3 +120,17 @@ func TestApplySettingsSonido(t *testing.T) {
 		}
 	}
 }
+
+func TestSignupLang(t *testing.T) {
+	for in, want := range map[string]string{"": "es", "es": "es", "en": "en"} {
+		got, err := signupLang(in)
+		if err != nil || got != want {
+			t.Fatalf("signupLang(%q) = %q, %+v; se esperaba %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"pt", "EN", "es-ES"} {
+		if _, err := signupLang(in); err == nil || err.code != "invalid_lang" {
+			t.Fatalf("signupLang(%q) debería fallar con invalid_lang: %+v", in, err)
+		}
+	}
+}
