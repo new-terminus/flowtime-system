@@ -178,7 +178,11 @@ curl -b c.txt "$B/sessions/export?lang=en"
 - **Retícula y componentes comunes:** las cuatro pantallas tienen la misma cabecera (título a la
   izquierda, acciones por icono a la derecha) y el contenido alineado arriba. Inicio, Flowtime y
   Pomodoro usan columna principal + columna lateral del mismo ancho (`--side`) y separación
-  (`--gap`); Configuración ocupa la columna principal de esa retícula. Todas las secciones son
+  (`--gap`); Configuración ocupa la columna principal de esa retícula. Solo hace scroll el
+  documento: la barra lateral ocupa siempre el alto de la ventana (`100dvh`, con `100vh` de
+  respaldo) y se queda fija (`position: sticky`) con Mi cuenta abajo; por eso `.app` recorta
+  con `overflow: clip` y no con `hidden`, que la convertiría en contenedor de scroll y anularía
+  el sticky. Todas las secciones son
   la misma tarjeta (radio, borde, fondo, relleno y brillo violeta si está activa) con el título
   en versalitas dentro. Los dos relojes comparten cabecera, grosor de anillo (`--ring`), cifra y
   botones. Espaciado con una sola escala (`--s-1` … `--s-8`: 4/8/12/16/24/32 px de la maqueta).

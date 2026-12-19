@@ -62,7 +62,7 @@
 body { margin:0; font:var(--fw-body) var(--fs-body)/1.45 var(--font); -webkit-font-smoothing:antialiased }
 button,input,output,select { font:inherit; color:inherit }
 .wrap { container:app / inline-size }
-.app { position:relative; display:grid; grid-template-columns:16.5rem minmax(0,1fr); min-height:49rem; color:#f5f2fa; background:#0c0c0c; border-radius:var(--radius,1.2rem); overflow:hidden; color-scheme:dark }
+.app { position:relative; display:grid; grid-template-columns:16.5rem minmax(0,1fr); min-height:49rem; color:#f5f2fa; background:#0c0c0c; border-radius:var(--radius,1.2rem); overflow:hidden; overflow:clip; color-scheme:dark }
 svg.i { width:1.6rem; height:1.6rem; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none }
 .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
 [hidden] { display:none !important }
@@ -402,9 +402,13 @@ form.add { display:grid; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-
 
 /* ---- Ajustes para la app a pantalla completa ---- */
 html,body { background:#0c0c0c; color-scheme:dark }
-body { min-height:100dvh }
-.app { min-height:100dvh; border-radius:0 }
-aside { position:sticky; top:0; height:100dvh }
+/* Solo hace scroll el documento (una sola barra). La barra lateral ocupa siempre el alto de la
+   ventana y se queda fija mientras el contenido se desplaza, con Mi cuenta anclado abajo. Para
+   eso .app recorta con overflow:clip y no con hidden: hidden la convertiría en contenedor de
+   scroll y el sticky dejaría de funcionar (la barra subía con la página y se cortaba). */
+body { min-height:100vh; min-height:100dvh }
+.app { min-height:100vh; min-height:100dvh; border-radius:0 }
+aside { position:sticky; top:0; align-self:start; height:100vh; height:100dvh }
 .menu { position:fixed }
 .btn:disabled:hover { background:#1a1324; border-color:#3d2b55 }
 .btn.danger:disabled:hover { border-color:#4a2433; background:#1d1116 }
