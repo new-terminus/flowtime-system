@@ -1,0 +1,98 @@
+// Cliente de la API (mismo origen, /api). La cookie de sesión viaja sola.
+
+export class ApiError extends Error {
+	constructor(
+		public status: number,
+		message: string
+	) {
+		super(message);
+	}
+}
+
+export type Mode = 'flowtime' | 'pomodoro';
+
+export interface User {
+	id: number;
+	name: string;
+	email: string;
+}
+
+export interface Settings {
+	lang: 'es' | 'en' | 'pt' | 'ca';
+	start_view: 'home' | 'flow' | 'pomo';
+	week_start: 'mon' | 'sun';
+	h12: boolean;
+	show_seconds: boolean;
+	chain_phases: boolean;
+	timezone: string;
+	pomo_work_min: number;
+	pomo_rest_min: number;
+	pomo_cycles: number;
+}
+
+export interface Pair {
+	id: number;
+	work_min: number;
+	rest_min: number;
+	position: number;
+	is_selected: boolean;
+}
+
+export interface SessionIn {
+	mode: Mode;
+	started_at: string;
+	ended_at: string;
+	work_seconds: number;
+	rest_seconds: number;
+	cycles_completed: number;
+}
+
+export interface Session extends SessionIn {
+	id: number;
+}
+
+export interface Week {
+	timezone: string;
+	days: { date: string; work_seconds: number }[];
+	total_seconds: number;
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+	let res: Response;
+	try {
+		res = await fetch('/api' + path, {
+			method,
+			credentials: 'same-origin',
+			// Siempre JSON fuera de GET: SvelteKit trata como formulario entre sitios (y rechaza
+			// con 403) cualquier POST/PATCH/DELETE sin Content-Type.
+			headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
+			body: body === undefined ? undefined : JSON.stringify(body)
+		});
+	} catch {
+		throw new ApiError(0, 'Sin conexión con el servidor');
+	}
+	if (res.status === 204) return undefined as T;
+	const data = await res.json().catch(() => ({}));
+	if (!res.ok) throw new ApiError(res.status, data.error ?? `Error ${res.status}`);
+	return data as T;
+}
+
+export const api = {
+	signup: (b: { name: string; email: string; password: string; timezone: string }) =>
+		request<User>('POST', '/auth/signup', b),
+	login: (b: { email: string; password: string }) => request<User>('POST', '/auth/login', b),
+	logout: () => request<void>('POST', '/auth/logout'),
+	me: () => request<User>('GET', '/me'),
+	updateMe: (b: Partial<Pick<User, 'name' | 'email'>>) => request<User>('PATCH', '/me', b),
+	changePassword: (b: { current: string; new: string }) => request<void>('POST', '/me/password', b),
+	settings: () => request<Settings>('GET', '/settings'),
+	updateSettings: (b: Partial<Settings>) => request<Settings>('PATCH', '/settings', b),
+	pairs: () => request<Pair[]>('GET', '/pairs'),
+	createPair: (b: { work_min: number; rest_min: number }) => request<Pair[]>('POST', '/pairs', b),
+	updatePair: (id: number, b: Partial<Omit<Pair, 'id'>>) => request<Pair[]>('PATCH', `/pairs/${id}`, b),
+	deletePair: (id: number) => request<Pair[]>('DELETE', `/pairs/${id}`),
+	sessions: (limit: number) => request<{ items: Session[]; total: number }>('GET', `/sessions?limit=${limit}`),
+	week: () => request<Week>('GET', '/sessions/week'),
+	createSession: (b: SessionIn) => request<Session>('POST', '/sessions', b),
+	clearSessions: () => request<{ deleted: number }>('DELETE', '/sessions')
+};

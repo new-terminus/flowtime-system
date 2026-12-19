@@ -1,0 +1,12 @@
+{
+  "name": "flowtime-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Prueba de punta a punta del frontend con Chrome sin interfaz (puppeteer-core, --remote-debugging-pipe)",
+  "scripts": {
+    "test": "node e2e.mjs ../../artifacts/capturas"
+  },
+  "dependencies": {
+    "puppeteer-core": "^26.3.0"
+  }
+}

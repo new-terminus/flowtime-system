@@ -1,0 +1,182 @@
+<script lang="ts">
+	import { onMount, tick } from 'svelte';
+	import Icon from '#lib/components/Icon.svelte';
+	import { app } from '#lib/state/app.svelte.ts';
+	import { flow, type Phase } from '#lib/state/timers.svelte.ts';
+	import { durMin, hms, MIN } from '#lib/format.ts';
+
+	const FC = 2 * Math.PI * 46;
+	const PH = { work: 'trabajo', rest: 'descanso' } as const;
+	const phases: { p: Phase; title: string; icon: string }[] = [
+		{ p: 'work', title: 'Trabajo', icon: 'work' },
+		{ p: 'rest', title: 'Descanso', icon: 'rest' }
+	];
+
+	let panelOpen = $state(true);
+	let adding = $state(false);
+	let fWork = $state<number | null>(null);
+	let fRest = $state<number | null>(null);
+	let addBtn = $state<HTMLButtonElement>();
+	let workInput = $state<HTMLInputElement>();
+	let workPlay = $state<HTMLButtonElement>();
+
+	onMount(() => {
+		// Igual que la maqueta: en pantallas estrechas el panel de pares empieza plegado.
+		panelOpen = (document.querySelector('.wrap')?.clientWidth ?? 1000) > 600;
+	});
+
+	function clock(p: Phase) {
+		const ms = flow.elapsed(p);
+		const goal = (app.selected?.[p === 'work' ? 'work_min' : 'rest_min'] ?? 1) * MIN;
+		return { ms, goal, over: ms >= goal, offset: FC * (1 - Math.min(1, ms / goal)) };
+	}
+
+	function playLabel(p: Phase) {
+		return (flow.active === p ? 'Pausar ' : flow.totals[p] ? 'Reanudar ' : 'Iniciar ') + PH[p];
+	}
+
+	async function openAdd() {
+		adding = true;
+		await tick();
+		workInput?.focus();
+	}
+
+	function cancelAdd() {
+		fWork = fRest = null;
+		adding = false;
+		addBtn?.focus();
+	}
+
+	async function submitPair(e: SubmitEvent) {
+		e.preventDefault();
+		const form = e.currentTarget as HTMLFormElement;
+		if (!form.reportValidity() || !fWork || !fRest) return;
+		await app.addPair(fWork, fRest);
+		fWork = fRest = null;
+		adding = false;
+	}
+
+	async function del(id: number) {
+		await app.deletePair(id);
+		addBtn?.focus();
+	}
+
+	async function finish() {
+		await flow.finish();
+		workPlay?.focus();
+	}
+</script>
+
+<section class="view" aria-labelledby="h-flow">
+	<header class="top">
+		<h1 id="h-flow" tabindex="-1">Flowtime</h1>
+		<div class="tools">
+			{#if flow.start}
+				<button type="button" class="ib" aria-label="Terminar y guardar sesión" title="Terminar y guardar sesión" onclick={finish}>
+					<Icon name="stop" />
+				</button>
+			{/if}
+			<button
+				type="button"
+				class="ib"
+				aria-controls="panel"
+				aria-expanded={panelOpen}
+				aria-label="Pares de trabajo y descanso"
+				title="Pares de trabajo y descanso"
+				onclick={() => (panelOpen = !panelOpen)}
+			>
+				<Icon name="panel" />
+			</button>
+		</div>
+	</header>
+	<div class={['content', !panelOpen && 'closed']}>
+		<div class="clocks">
+			{#each phases as ph (ph.p)}
+				{const c = $derived(clock(ph.p))}
+				{const lbl = $derived(playLabel(ph.p))}
+				<section class={['clock', ph.p, flow.active === ph.p && 'on', c.over && 'over']} aria-labelledby="{ph.p}-h">
+					<div class="clock-head">
+						<h2 id="{ph.p}-h"><Icon name={ph.icon} />{ph.title}</h2>
+						<span class="guide">{durMin(app.selected?.[ph.p === 'work' ? 'work_min' : 'rest_min'] ?? 0)}</span>
+					</div>
+					<div class="dial">
+						<svg viewBox="0 0 100 100" aria-hidden="true">
+							<circle class="track" cx="50" cy="50" r="46" />
+							<circle class="arc" cx="50" cy="50" r="46" style:stroke-dasharray={FC} style:stroke-dashoffset={c.offset} />
+						</svg>
+						<p class="time" role="timer">{hms(c.ms, app.settings.show_seconds)}</p>
+					</div>
+					<div class="actions">
+						<button type="button" class="ib round" aria-label="Reiniciar {PH[ph.p]}" title="Reiniciar {PH[ph.p]}" onclick={() => flow.reset(ph.p)}>
+							<Icon name="reset" />
+						</button>
+						{#if ph.p === 'work'}
+							<button type="button" class="play" aria-label={lbl} title={lbl} bind:this={workPlay} onclick={() => flow.toggle('work')}>
+								<Icon name="play" class="p-play" /><Icon name="pause" class="p-pause" />
+							</button>
+						{:else}
+							<button type="button" class="play" aria-label={lbl} title={lbl} onclick={() => flow.toggle('rest')}>
+								<Icon name="play" class="p-play" /><Icon name="pause" class="p-pause" />
+							</button>
+						{/if}
+					</div>
+				</section>
+			{/each}
+		</div>
+		{#if panelOpen}
+			<section class="panel" id="panel" aria-labelledby="panel-h">
+				<div class="panel-head">
+					<h2 id="panel-h">Pares</h2>
+					<button type="button" class="ib" aria-label="Nuevo par" title="Nuevo par" bind:this={addBtn} onclick={openAdd}>
+						<Icon name="plus" />
+					</button>
+				</div>
+				<ul class="list">
+					{#each app.pairs as pr (pr.id)}
+						<li class="pair">
+							<button
+								type="button"
+								class="pick"
+								aria-pressed={pr.is_selected}
+								aria-label="Trabajo {durMin(pr.work_min)}, descanso {durMin(pr.rest_min)}"
+								onclick={() => app.selectPair(pr.id)}
+							>
+								<span><Icon name="work" />{durMin(pr.work_min)}</span>
+								<span><Icon name="rest" />{durMin(pr.rest_min)}</span>
+							</button>
+							{#if app.pairs.length > 1}
+								<button
+									type="button"
+									class="ib del"
+									aria-label="Eliminar par {durMin(pr.work_min)} y {durMin(pr.rest_min)}"
+									title="Eliminar"
+									onclick={() => del(pr.id)}
+								>
+									<Icon name="trash" />
+								</button>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+				{#if adding}
+					<form class="add" onsubmit={submitPair}>
+						<label class="field">
+							<Icon name="work" /><span class="sr">Trabajo en minutos</span>
+							<input bind:this={workInput} bind:value={fWork} type="number" min="1" max="600" placeholder="90" required />
+							<small aria-hidden="true">min</small>
+						</label>
+						<label class="field">
+							<Icon name="rest" /><span class="sr">Descanso en minutos</span>
+							<input bind:value={fRest} type="number" min="1" max="600" placeholder="30" required />
+							<small aria-hidden="true">min</small>
+						</label>
+						<div class="form-actions">
+							<button type="button" class="ib" aria-label="Cancelar" title="Cancelar" onclick={cancelAdd}><Icon name="x" /></button>
+							<button type="submit" class="ib ok" aria-label="Guardar par" title="Guardar par"><Icon name="check" /></button>
+						</div>
+					</form>
+				{/if}
+			</section>
+		{/if}
+	</div>
+</section>

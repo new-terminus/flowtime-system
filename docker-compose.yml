@@ -37,6 +37,7 @@ services:
       SESSION_DAYS: ${SESSION_DAYS:-30}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       SEED_DEMO: ${SEED_DEMO:-false}
+      SEED_TIMEZONE: ${SEED_TIMEZONE:-UTC}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8095}:8080"
 
