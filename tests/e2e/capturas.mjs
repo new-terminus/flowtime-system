@@ -3,20 +3,14 @@
 // Uso: node capturas.mjs <carpeta> <etiqueta>   p. ej. node capturas.mjs ../../artifacts/capturas antes
 // Deja <carpeta>/60-<etiqueta>-<pantalla>-<ancho>x<alto>.png. Necesita `flowtime seed`.
 // PREFIJO cambia el 60 y TAMANOS los tamaños, p. ej. PREFIJO=70 TAMANOS=1920x1080,390x844.
-import puppeteer from 'puppeteer-core';
+import { BASE, launchBrowser } from './browser.mjs';
 import fs from 'node:fs';
 
-const BASE = process.env.BASE ?? 'http://127.0.0.1:5180';
 const [OUT = '../../artifacts/capturas', TAG = 'despues'] = process.argv.slice(2);
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const browser = await puppeteer.launch({
-	executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-	headless: true,
-	pipe: true,
-	args: ['--no-first-run', '--no-default-browser-check', '--disable-gpu', '--lang=es-ES']
-});
+const browser = await launchBrowser();
 const ctx = await browser.createBrowserContext();
 const p = await ctx.newPage();
 await p.emulateTimezone('America/Lima');

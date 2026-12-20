@@ -1,11 +1,9 @@
 // Prueba de punta a punta del frontend de Flowtime con Chrome sin interfaz.
-import puppeteer from 'puppeteer-core';
+import { BASE, launchBrowser } from './browser.mjs';
 import fs from 'node:fs';
 
-const BASE = process.env.BASE ?? 'http://127.0.0.1:5180';
 const OUT = process.argv[2];
 fs.mkdirSync(OUT, { recursive: true });
-const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 const errors = [];
@@ -14,12 +12,7 @@ const ok = (name, cond, extra = '') => {
 	console.log(results.at(-1));
 };
 
-const browser = await puppeteer.launch({
-	executablePath: CHROME,
-	headless: true,
-	pipe: true,
-	args: ['--no-first-run', '--no-default-browser-check', '--disable-gpu', '--lang=es-ES']
-});
+const browser = await launchBrowser();
 
 // Durante el cambio de vista (View Transition, ~220 ms) los clics van a la raíz del documento.
 // Igual que haría una persona, se espera a que termine: tras cada waitForSelector y antes de

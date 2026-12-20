@@ -1,21 +1,15 @@
 // Tira de fotogramas del cambio de vista (Inicio → Flowtime) a cámara lenta.
 // Uso: node transicion.mjs <carpeta>   Deja <carpeta>/60-transicion-tira.png y los fotogramas.
-import puppeteer from 'puppeteer-core';
+import { BASE, launchBrowser } from './browser.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const BASE = process.env.BASE ?? 'http://127.0.0.1:5180';
 const OUT = path.resolve(process.argv[2] ?? '../../artifacts/capturas');
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SLOW = 0.04; // las animaciones van 25 veces más lentas
 
-const browser = await puppeteer.launch({
-	executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-	headless: true,
-	pipe: true,
-	args: ['--no-first-run', '--no-default-browser-check', '--lang=es-ES']
-});
+const browser = await launchBrowser({ disableGpu: false });
 const p = await browser.newPage();
 await p.setViewport({ width: 1366, height: 768, deviceScaleFactor: 1 });
 await p.goto(BASE + '/', { waitUntil: 'networkidle0' });

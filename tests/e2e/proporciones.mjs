@@ -2,21 +2,15 @@
 // (1440 y 390 px) e Inicio, Flowtime, Pomodoro y Configuración (1920 y 1440 px) con la cuenta
 // de ejemplo. Uso: node proporciones.mjs <carpeta> <etiqueta>   p. ej. … ../../artifacts/capturas antes
 // Deja <carpeta>/95-<etiqueta>-<pantalla>-<ancho>.png. Necesita `flowtime seed`.
-import puppeteer from 'puppeteer-core';
+import { BASE, launchBrowser } from './browser.mjs';
 import fs from 'node:fs';
 
-const BASE = process.env.BASE ?? 'http://127.0.0.1:5180';
 const [OUT = '../../artifacts/capturas', TAG = 'despues'] = process.argv.slice(2);
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const LANG = process.env.IDIOMA ?? 'es';
 
-const browser = await puppeteer.launch({
-	executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-	headless: true,
-	pipe: true,
-	args: ['--no-first-run', '--no-default-browser-check', '--disable-gpu', '--lang=es-ES']
-});
+const browser = await launchBrowser();
 const done = (p) =>
 	p
 		.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity), { timeout: 8000, polling: 100 })

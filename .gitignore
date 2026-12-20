@@ -13,6 +13,12 @@ backend/bin/
 
 # Capturas y artefactos de pruebas locales
 artifacts/
+/c.txt
+curl-cookies.txt
+*.dump
+*.sql.gz
+coverage/
+*.tsbuildinfo
 
 # Editores y sistema
 .vscode/
