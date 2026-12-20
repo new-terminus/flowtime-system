@@ -12,11 +12,26 @@ func defaultSettings() store.Setting {
 		UserID: 7, Lang: "es", StartView: "home", WeekStart: "mon", ShowSeconds: true, ChainPhases: true,
 		Timezone: "UTC", PomoWorkMin: 25, PomoRestMin: 5, PomoCycles: 4,
 		NotifySound: true, SoundVolume: 60, NotifyPomo: true, NotifyFlow: true,
-		SoundTone: "bell", SoundRepeat: 1,
+		SoundTone: "bell", SoundRepeat: 1, ClockStyle: "circular",
 	}
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestClockStyle(t *testing.T) {
+	cur := defaultSettings()
+	for _, style := range []string{"digital", "analog", "flip", "circular"} {
+		p, err := applySettings(cur, settingsPatch{ClockStyle: &style})
+		if err != nil || p.ClockStyle != style {
+			t.Fatalf("no se aplicó el estilo %q: %+v", style, err)
+		}
+		cur.ClockStyle = style
+		p, err = applySettings(cur, settingsPatch{H12: ptr(true)})
+		if err != nil || p.ClockStyle != style {
+			t.Fatalf("no se conservó el estilo %q: %+v", style, err)
+		}
+	}
+}
 
 func TestApplySettingsNotificaciones(t *testing.T) {
 	cur := defaultSettings()
@@ -56,6 +71,7 @@ func TestApplySettingsValidacion(t *testing.T) {
 		code string
 	}{
 		{"idioma", settingsPatch{Lang: ptr("pt")}, "invalid_lang"},
+		{"estilo de reloj", settingsPatch{ClockStyle: ptr("other")}, "invalid_clock_style"},
 		{"pantalla", settingsPatch{StartView: ptr("set")}, "invalid_start_view"},
 		{"semana", settingsPatch{WeekStart: ptr("tue")}, "invalid_week_start"},
 		{"zona", settingsPatch{Timezone: ptr("Marte/Olympus")}, "invalid_timezone"},

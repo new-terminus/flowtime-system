@@ -1,24 +1,25 @@
+import type { Page } from 'puppeteer-core';
 // Capturas de proporciones: presentación (1920, 1440, 1280 y 390 px), Entrar y Crear cuenta
 // (1440 y 390 px) e Inicio, Flowtime, Pomodoro y Configuración (1920 y 1440 px) con la cuenta
-// de ejemplo. Uso: node proporciones.mjs <carpeta> <etiqueta>   p. ej. … ../../artifacts/capturas antes
+// de ejemplo. Uso: node proporciones.ts <carpeta> <etiqueta>   p. ej. … ../artifacts/capturas antes
 // Deja <carpeta>/95-<etiqueta>-<pantalla>-<ancho>.png. Necesita `flowtime seed`.
-import { BASE, launchBrowser } from './browser.mjs';
+import { BASE, launchBrowser, loginDemo } from './browser.ts';
 import fs from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
 
-const [OUT = '../../artifacts/capturas', TAG = 'despues'] = process.argv.slice(2);
+const [OUT = '../artifacts/capturas', TAG = 'despues'] = process.argv.slice(2);
 fs.mkdirSync(OUT, { recursive: true });
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const LANG = process.env.IDIOMA ?? 'es';
 
 const browser = await launchBrowser();
-const done = (p) =>
+const done = (p: Page) =>
 	p
 		.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity), { timeout: 8000, polling: 100 })
 		.catch(() => {});
 // Recorre la página para disparar las entradas al aparecer y captura la página entera. La altura
 // de la ventana se fija a la de la página antes de capturar, así nada que dependa del alto de la
 // ventana cambia durante la captura.
-async function full(p, file) {
+async function full(p: Page, file: string) {
 	const h = await p.evaluate(() => document.documentElement.scrollHeight);
 	for (let y = 0; y < h; y += 300) {
 		await p.evaluate((y) => scrollTo(0, y), y);
@@ -41,7 +42,7 @@ const pub = [
 	['presentacion', '/', [1920, 1440, 1280, 390]],
 	['entrar', '/entrar', [1440, 390]],
 	['registro', '/registro', [1440, 390]]
-];
+] as const;
 for (const [name, url, widths] of pub) {
 	for (const w of widths) {
 		await p.setViewport({ width: w, height: w < 600 ? 844 : w >= 1920 ? 1080 : 900, deviceScaleFactor: 1 });
@@ -51,10 +52,7 @@ for (const [name, url, widths] of pub) {
 }
 
 await p.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
-const st = await p.evaluate(() =>
-	fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'nora@ejemplo.com', password: 'flowtime' }) }).then((r) => r.status)
-);
-if (st !== 200) throw new Error(`No se pudo entrar con la cuenta de ejemplo (${st}); ejecuta flowtime seed`);
+await loginDemo(p);
 for (const w of [1920, 1440]) {
 	await p.setViewport({ width: w, height: w >= 1920 ? 1080 : 900, deviceScaleFactor: 1 });
 	for (const [name, url] of [['inicio', '/inicio'], ['flowtime', '/flowtime'], ['pomodoro', '/pomodoro'], ['configuracion', '/configuracion']]) {

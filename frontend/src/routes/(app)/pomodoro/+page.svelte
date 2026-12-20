@@ -1,9 +1,11 @@
 <script lang="ts">
+	import TimerFace from '#lib/components/TimerFace.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { app } from '#lib/state/app.svelte.ts';
 	import { pomo } from '#lib/state/timers.svelte.ts';
-	import { durMin, MIN, mmss } from '#lib/format.ts';
-	import type { Settings } from '#lib/api.ts';
+	import { durMin, MIN } from '#lib/format.ts';
+	import { onMount } from 'svelte';
+	import { api, type PomoPreset, type Settings } from '#lib/api.ts';
 	import { i18n } from '#lib/i18n.svelte.ts';
 
 	const t = $derived(i18n.t);
@@ -15,16 +17,42 @@
 	const LOW: Record<K, string> = $derived({ work: t.workLower, rest: t.restLower, cycles: t.cyclesLower });
 	const ICON: Record<K, string> = { work: 'work', rest: 'rest', cycles: 'cycle' };
 
-	// Marcas del dial (60, una mayor cada 5).
-	const ticks = Array.from({ length: 60 }, (_, i) => {
-		const a = (i / 60) * 2 * Math.PI;
-		const major = i % 5 === 0;
-		const r1 = major ? 54 : 55.5;
-		const r2 = 58;
-		return { major, x1: 60 + r1 * Math.cos(a), y1: 60 + r1 * Math.sin(a), x2: 60 + r2 * Math.cos(a), y2: 60 + r2 * Math.sin(a) };
-	});
-
 	let playBtn = $state<HTMLButtonElement>();
+	let presets = $state<PomoPreset[]>([]);
+	let busy = $state(false);
+	const current = $derived({
+		work_min: app.settings.pomo_work_min,
+		rest_min: app.settings.pomo_rest_min,
+		cycles: app.settings.pomo_cycles
+	});
+	const selected = $derived(presets.find(p =>
+		p.work_min === current.work_min && p.rest_min === current.rest_min && p.cycles === current.cycles
+	));
+
+	async function refreshPresets(request: () => Promise<PomoPreset[]>) {
+		if (busy) return;
+		busy = true;
+		try {
+			presets = await request();
+		} catch (error) {
+			app.toastError(error);
+		} finally {
+			busy = false;
+		}
+	}
+
+	onMount(() => { void refreshPresets(api.presets); });
+
+	function applyPreset(preset: PomoPreset) {
+		if (pomo.live || busy) return;
+		void app.updateSettings({
+			pomo_work_min: preset.work_min,
+			pomo_rest_min: preset.rest_min,
+			pomo_cycles: preset.cycles
+		});
+		if (pomo.done) pomo.reset();
+		pomo.syncLength();
+	}
 
 	const n = $derived(app.settings.pomo_cycles);
 	const left = $derived(pomo.leftAt());
@@ -83,25 +111,13 @@
 				</p>
 				<span class="guide">{durMin(Math.round(pomo.len / MIN))}</span>
 			</div>
-			<div class="pdial">
-				<svg viewBox="0 0 120 120" aria-hidden="true">
-					{#each ticks as t, i (i)}
-						<line class={['tick', t.major && 'major']} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} />
+			<TimerFace ms={left} offset={pomo.done ? 0 : frac * 100} countdown>
+				<p class="pcycle" aria-label={t.cycleOf(Math.min(pomo.cycle, n), n)}>
+					{#each { length: n } as _, i (i)}
+						<i class={{ done: pomo.done || i < pomo.cycle - 1, cur: !pomo.done && i === pomo.cycle - 1 }}></i>
 					{/each}
-				</svg>
-				<svg aria-hidden="true">
-					<circle class="track" cx="50%" cy="50%" />
-					<circle class="arc" cx="50%" cy="50%" pathLength="100" stroke-dasharray="100" style:stroke-dashoffset={pomo.done ? 0 : 100 * (1 - left / pomo.len)} />
-				</svg>
-				<div class="pread">
-					<p class="ptime" role="timer">{mmss(left)}</p>
-					<p class="pcycle" aria-label={t.cycleOf(Math.min(pomo.cycle, n), n)}>
-						{#each { length: n } as _, i (i)}
-							<i class={{ done: pomo.done || i < pomo.cycle - 1, cur: !pomo.done && i === pomo.cycle - 1 }}></i>
-						{/each}
-					</p>
-				</div>
-			</div>
+				</p>
+			</TimerFace>
 			<div class="actions">
 				<button type="button" class="ib round" aria-label={t.resetPhaseBtn} title={t.resetPhaseBtn} onclick={() => pomo.reset()}>
 					<Icon name="reset" />
@@ -120,7 +136,15 @@
 			</div>
 		</section>
 		<section class="psettings" aria-labelledby="ps-h">
-			<div class="panel-head"><h2 id="ps-h">{t.pomoSettings}</h2></div>
+			<div class="panel-head">
+				<h2 id="ps-h">{t.pomoSettings}</h2>
+				{#if app.ready && !selected && !busy}
+					<button type="button" class="ib save-preset" aria-label={t.savePreset} title={t.savePreset}
+						onclick={() => refreshPresets(() => api.savePreset(current))}>
+						<Icon name="plus" />
+					</button>
+				{/if}
+			</div>
 			{#each ['work', 'rest', 'cycles'] as const as k (k)}
 				{const v = $derived(value(k))}
 				<div class={['step', k === 'rest' && 'r', k === 'cycles' && 'c']}>
@@ -144,6 +168,29 @@
 					>
 				</div>
 			{/each}
+			{#if presets.length}
+				<div class="panel-head preset-head"><h2 id="presets-h">{t.presets}</h2></div>
+				{#if pomo.live}
+					<p class="preset-hint">{t.presetLocked}</p>
+				{/if}
+				<ul class="list presets" aria-labelledby="presets-h">
+					{#each presets as preset (preset.id)}
+						{const label = $derived(`${t.work} ${durMin(preset.work_min)}, ${t.rest} ${durMin(preset.rest_min)}, ${t.cycles} ${preset.cycles}`)}
+						<li class="pair">
+							<button type="button" class="pick" aria-label={label} aria-pressed={selected?.id === preset.id}
+								disabled={busy || pomo.live || !app.ready} onclick={() => applyPreset(preset)}>
+								<span><Icon name="work" />{durMin(preset.work_min)}</span>
+								<span><Icon name="rest" />{durMin(preset.rest_min)}</span>
+								<span class="preset-count"><Icon name="cycle" />× {preset.cycles}</span>
+							</button>
+							<button type="button" class="ib del" disabled={busy} title={t.delete} aria-label="{t.delete} · {label}"
+								onclick={() => refreshPresets(() => api.deletePreset(preset.id))}>
+								<Icon name="trash" />
+							</button>
+						</li>
+					{/each}
+				</ul>
+			{/if}
 		</section>
 	</div>
 </section>

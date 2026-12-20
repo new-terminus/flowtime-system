@@ -17,6 +17,14 @@ type FlowPair struct {
 	IsSelected bool
 }
 
+type PomoPreset struct {
+	ID      int64
+	UserID  int64
+	WorkMin int32
+	RestMin int32
+	Cycles  int32
+}
+
 type Session struct {
 	ID              int64
 	UserID          int64
@@ -48,6 +56,7 @@ type Setting struct {
 	BreakReminderMin int32
 	SoundTone        string
 	SoundRepeat      int32
+	ClockStyle       string
 }
 
 type User struct {

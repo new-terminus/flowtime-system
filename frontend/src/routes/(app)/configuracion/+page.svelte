@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import TimerFace from '#lib/components/TimerFace.svelte';
 	import { app } from '#lib/state/app.svelte.ts';
 	import { okEmail } from '#lib/format.ts';
 	import { ApiError, TONES, type Settings, type Tone } from '#lib/api.ts';
@@ -8,6 +9,7 @@
 	import { notify } from '#lib/notify.svelte.ts';
 
 	const t = $derived(i18n.t);
+	const styles: Settings['clock_style'][] = ['circular', 'digital', 'analog', 'flip'];
 
 	const VIEWS = $derived({ home: t.home, flow: 'Flowtime', pomo: 'Pomodoro' });
 
@@ -293,6 +295,21 @@
 
 		<section class="card" aria-labelledby="t-h">
 			<h2 id="t-h">{t.timers}</h2>
+			<fieldset id="clock-style">
+				<legend><span class="row-l"><Icon name="clock" />{t.clockStyle} · Flowtime / Pomodoro</span></legend>
+				<div class="face-options">
+					{#each styles as style (style)}
+						<label>
+							<input type="radio" name="clock-style" value={style} checked={app.settings.clock_style === style}
+								onchange={() => set('clock_style', style)} />
+							<div aria-hidden="true">
+								<TimerFace preview={style} ms={1394000} offset={100 * (1 - 1394 / 1800)} countdown />
+							</div>
+							{t.clockStyles[style]}
+						</label>
+					{/each}
+				</div>
+			</fieldset>
 			<label class="row">
 				<span class="row-l"><Icon name="sec" />{t.showSeconds}</span>
 				<input type="checkbox" role="switch" class="switch" checked={app.settings.show_seconds} onchange={(e) => set('show_seconds', e.currentTarget.checked)} />

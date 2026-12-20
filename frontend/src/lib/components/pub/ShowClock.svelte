@@ -9,7 +9,7 @@
 		$props();
 
 	const t = $derived(i18n.t);
-	const offset = $derived(100 * (1 - Math.min(1, ms / (goal * MIN))));
+	const offset = $derived(100 * Math.min(1, ms / (goal * MIN)));
 </script>
 
 <div class={['clock', phase, on && 'on']}>
@@ -22,7 +22,7 @@
 			<circle class="track" cx="50%" cy="50%" />
 			<circle class="arc" cx="50%" cy="50%" pathLength="100" stroke-dasharray="100" style:stroke-dashoffset={offset} />
 		</svg>
-		<p class="time">{hms(ms)}</p>
+		<p class="time">{hms(Math.max(0, goal * MIN - ms))}</p>
 	</div>
 	{#if actions}
 		<div class={['actions', on && 'on']}>

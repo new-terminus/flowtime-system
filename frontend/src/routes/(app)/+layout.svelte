@@ -2,7 +2,7 @@
 	// Vistas con sesión: barra lateral, relojes y avisos. El servidor ya ha comprobado la sesión
 	// antes de servir la página (hooks.server.ts); si aun así no la hay (caducó entre medias),
 	// se vuelve a Entrar.
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Sidebar from '#lib/components/Sidebar.svelte';
@@ -10,7 +10,7 @@
 	import Toasts from '#lib/components/Toasts.svelte';
 	import { notify } from '#lib/notify.svelte.ts';
 	import { app } from '#lib/state/app.svelte.ts';
-	import { nextDue, pomo, resetTimers, restoreTimers, tickTimers } from '#lib/state/timers.svelte.ts';
+	import { flow, nextDue, pomo, resetTimers, restoreTimers, tickTimers } from '#lib/state/timers.svelte.ts';
 	import { claimLocal, pageUser } from '#lib/state/local.ts';
 	import { ui } from '#lib/state/ui.svelte.ts';
 	import { signInPath } from '#lib/routes.ts';
@@ -51,11 +51,23 @@
 		};
 	});
 
+	// Sin conexión se mantienen los límites guardados con la sesión.
+	$effect(() => {
+		const pair = app.selected;
+		if (app.ready && pair && !flow.viewingOther && (app.user || !flow.live)) {
+			const { id, work_min, rest_min } = pair;
+			untrack(() => {
+				flow.syncPair(id, work_min, rest_min);
+				tickTimers();
+			});
+		}
+	});
+
 	// Temporizador exacto para el próximo aviso (fin de fase, descanso sugerido, recordatorio):
 	// un setTimeout suelto llega a su hora aunque el intervalo de 250 ms vaya ralentizado con la
 	// pestaña en segundo plano. Se reprograma cada vez que cambia el estado de los relojes.
+	const due = $derived(nextDue());
 	$effect(() => {
-		const due = nextDue();
 		if (!due) return;
 		const id = setTimeout(tickTimers, Math.max(0, due - Date.now()) + 30);
 		return () => clearTimeout(id);

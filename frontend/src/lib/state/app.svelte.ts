@@ -24,6 +24,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	week_start: 'mon',
 	h12: false,
 	show_seconds: true,
+	clock_style: 'circular',
 	chain_phases: true,
 	timezone: browserTimezone(),
 	pomo_work_min: 25,

@@ -22,17 +22,26 @@ docker run --rm -v "${PWD}/backend:/src" -w /src golang:1.26.7-alpine3.23 sh -c 
 
 ## Pruebas de extremo a extremo
 
-Las pruebas requieren Node.js 24, Chrome y los servicios de Docker Compose en ejecución.
+Node.js 24 ejecuta directamente los archivos TypeScript de [`tests/`](../tests/).
+Las pruebas requieren Chrome y los servicios de Docker Compose en ejecución.
 Crean cuentas y sesiones en la base de datos activa.
 
 ```sh
 docker compose exec backend flowtime seed
-cd tests/e2e
+cd tests
 npm ci
 npm test
+npm run test:clocks
 ```
 
-Capturas a 1100 y 400 px en `artifacts/capturas/`.
+Ambas suites ejecutan `npm run check` antes de abrir Chrome. Este comando también
+permite verificar el [tipado estricto](../tests/tsconfig.json) de las pruebas y los
+scripts de captura sin iniciar los servicios. Los tipos de la API se importan desde
+[`frontend/src/lib/api.ts`](../frontend/src/lib/api.ts).
+
+La suite general guarda las capturas en `artifacts/capturas/`. La prueba de relojes
+verifica los cuatro estilos, el cambio de par y la detención en cero. Sus capturas
+a 1100 y 400 px quedan en `artifacts/relojes/`.
 
 | Variable opcional | Uso |
 | --- | --- |
@@ -43,8 +52,8 @@ Capturas a 1100 y 400 px en `artifacts/capturas/`.
 ### Regresión visual
 
 ```sh
-# Desde tests/e2e/
-node capturas.mjs ../../artifacts/capturas revision
-node proporciones.mjs ../../artifacts/capturas revision
-node transicion.mjs ../../artifacts/capturas
+# Desde tests/
+node capturas.ts ../artifacts/capturas revision
+node proporciones.ts ../artifacts/capturas revision
+node transicion.ts ../artifacts/capturas
 ```

@@ -7,6 +7,7 @@ backend. Todas las tablas cuelgan de `users` y se borran en cascada con su usuar
 users 1 ──< user_sessions
       1 ──1 settings
       1 ──< flow_pairs
+      1 ──< pomo_presets
       1 ──< sessions
 ```
 
@@ -44,6 +45,7 @@ Una fila por usuario, creada al registrarse.
 | `week_start`    | `text`    | `mon`       | `mon`, `sun`                  |
 | `h12`           | `boolean` | `false`     | Formato de 12 h               |
 | `show_seconds`  | `boolean` | `true`      | Segundos en Flowtime          |
+| `clock_style`   | `text`    | `circular`  | Estilo de ambos temporizadores. Admite `circular`, `digital`, `analog` y `flip`. |
 | `chain_phases`  | `boolean` | `true`      | Encadenar fases en Pomodoro   |
 | `timezone`      | `text`    | `UTC`       | Zona IANA, p. ej. `America/Lima` |
 | `pomo_work_min` | `integer` | `25`        | 5 a 120                       |
@@ -74,6 +76,12 @@ Pares guía de trabajo y descanso de Flowtime. Al registrarse se crean 90/30 (se
 
 La API impide borrar el último par de un usuario.
 
+## `pomo_presets`
+
+Cada cuenta puede guardar combinaciones únicas de `work_min` (5–120), `rest_min` (1–30)
+y `cycles` (1–8). La clave primaria es `id` y `user_id` referencia a `users.id` con
+borrado en cascada. Los ajustes activos permanecen en `settings`.
+
 ## `sessions`
 
 Historial de sesiones terminadas.
@@ -101,3 +109,6 @@ de `started_at` en la zona horaria de `settings.timezone`.
 | 2       | `00002_idiomas_es_en.sql`     | Pasa a `es` los idiomas `pt` y `ca` y limita `settings.lang` a `es` o `en` (CHECK `settings_lang_check`) |
 | 3       | `00003_notificaciones.sql`    | Columnas de notificaciones en `settings` con sus CHECK (`settings_sound_volume_check`, `settings_break_reminder_check`) |
 | 4       | `00004_sonidos.sql`           | Tono de los avisos (uno para todos) y repeticiones en `settings` (`settings_sound_tone_check`, `settings_sound_repeat_check`) |
+| 5 | `00005_estilo_reloj.sql` | Estilo de reloj por cuenta |
+| 6 | `00006_reloj_flip.sql` | Estilo Flip |
+| 7 | `00007_configuraciones_pomodoro.sql` | Configuraciones guardadas de Pomodoro |

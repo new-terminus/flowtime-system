@@ -41,28 +41,70 @@ const secs = (ms: number) => Math.round(ms / 1000);
 
 class Flow {
 	active = $state<Phase | null>(null);
+	pairId = $state<number | null>(null);
+	parked = $state<Record<number, Record<Phase, number>>>({});
+
+	get viewingOther() {
+		return !!this.active && !!app.user && this.pairId !== null && this.pairId !== app.selected?.id;
+	}
+	lastPhase = $state<Phase>('work');
+	// Los bloques completados se conservan al empezar otro manualmente.
+	completed = $state({ work: 0, rest: 0 });
+	limits = $state({ work: 90 * MIN, rest: 30 * MIN });
 	since = $state(0);
 	totals = $state({ work: 0, rest: 0 });
 	start = $state(0);
 
-	/** Tiempo acumulado de una fase en el instante t. */
+	/** El tiempo de una pestaña suspendida nunca se suma después del vencimiento. */
 	elapsed(p: Phase, t = app.now) {
-		return this.totals[p] + (this.active === p ? Math.max(0, t - this.since) : 0);
+		const saved = this.totals[p];
+		if (this.active !== p) return saved;
+		return saved + Math.max(0, Math.min(t - this.since, this.limits[p] - saved));
+	}
+
+	left(p: Phase, t = app.now) {
+		return Math.max(0, this.limits[p] - this.elapsed(p, t));
+	}
+
+	syncPair(id: number, work: number, rest: number) {
+		// La selección solo cambia la vista mientras otro par está en marcha.
+		if (this.live && this.pairId !== null && this.pairId !== id) {
+			if (this.active) return;
+			if (this.totals.work || this.totals.rest) this.parked[this.pairId] = this.totals;
+			this.totals = this.parked[id] ?? { work: 0, rest: 0 };
+			delete this.parked[id];
+			this.lastPhase = 'work';
+			this.since = 0;
+		}
+		this.pairId = id;
+		this.limits = { work: work * MIN, rest: rest * MIN };
+		if (this.live) persist();
 	}
 
 	pause(t = Date.now()) {
 		if (!this.active) return;
-		this.totals[this.active] += t - this.since;
+		this.lastPhase = this.active;
+		this.totals[this.active] = this.elapsed(this.active, t);
 		this.active = null;
 	}
 
-	/** Botón de reproducir de un reloj: pausa si está en marcha; si no, cambia a esa fase. */
+	pauseRunning() {
+		this.pause();
+		persist();
+	}
+
 	toggle(p: Phase) {
+		if (this.viewingOther) return;
 		const t = Date.now();
 		const was = this.active === p;
 		this.pause(t);
 		if (!was) {
 			pomo.pause(t);
+			if (!this.left(p, t)) {
+				this.completed[p] += this.totals[p];
+				this.totals[p] = 0;
+			}
+			this.lastPhase = p;
 			this.active = p;
 			this.since = t;
 			this.start ||= t;
@@ -72,26 +114,29 @@ class Flow {
 	}
 
 	reset(p: Phase) {
+		if (this.viewingOther) return;
 		if (this.active === p) this.pause();
 		this.totals[p] = 0;
-		if (!this.totals.work && !this.totals.rest && !this.active) this.start = 0;
+		if (!this.totals.work && !this.totals.rest && !this.active && !this.completed.work && !this.completed.rest && !Object.keys(this.parked).length) this.start = 0;
 		persist();
 	}
 
 	/** Empieza desde Inicio: trabajo en marcha. */
 	begin() {
-		const t = Date.now();
-		pomo.pause(t);
-		this.active = 'work';
-		this.since = this.start = t;
-		app.now = t;
-		persist();
+		this.toggle('work');
 	}
 
 	async finish() {
 		const t = Date.now();
 		this.pause(t);
-		const { work, rest } = this.totals;
+		let work = this.completed.work + this.totals.work;
+		let rest = this.completed.rest + this.totals.rest;
+		for (const saved of Object.values(this.parked)) {
+			work += saved.work;
+			rest += saved.rest;
+		}
+		this.parked = {};
+		this.completed = { work: 0, rest: 0 };
 		const start = this.start;
 		this.totals = { work: 0, rest: 0 };
 		this.start = 0;
@@ -113,29 +158,26 @@ class Flow {
 		return !!this.start;
 	}
 
-	/** Descanso sugerido: el del par seleccionado (el anillo de descanso se completa ahí). */
-	get restGoal() {
-		return (app.selected?.rest_min ?? 0) * MIN;
-	}
-
-	/**
-	 * Próximo instante en que hay que avisar (descanso sugerido o recordatorio de pausa), o 0.
-	 * Sirve para programar un temporizador exacto aunque setInterval vaya ralentizado.
-	 */
+	/** La fase vence aunque estén desactivados los avisos. */
 	nextDue() {
-		if (this.active === 'rest' && app.settings.notify_flow && this.restGoal) {
-			const left = this.restGoal - this.totals.rest;
-			if (left > 0) return this.since + left;
-		}
-		if (this.active === 'work' && app.settings.break_reminder_min) return this.since + app.settings.break_reminder_min * MIN;
-		return 0;
+		if (!this.active) return 0;
+		const end = this.since + this.limits[this.active] - this.totals[this.active];
+		const reminder = this.since + app.settings.break_reminder_min * MIN;
+		return this.active === 'work' && reminder > app.now ? Math.min(reminder, end) : end;
 	}
 
 	/** Comprueba los avisos de Flowtime en el instante t. */
 	check(t: number): TimerEvent | null {
-		if (this.active === 'rest' && app.settings.notify_flow && this.restGoal) {
-			const over = this.elapsed('rest', t) - this.restGoal;
-			if (over >= 0) return { type: 'flowRest', at: t - over, key: `flow-rest:${this.start}:${this.restGoal}`, value: this.restGoal / MIN };
+		if (!app.ready || !this.active) return null;
+		const phase = this.active;
+		if (!this.left(phase, t)) {
+			const at = this.since + this.limits[phase] - this.totals[phase];
+			this.pause(t);
+			persist();
+			if (phase === 'rest' && app.settings.notify_flow) {
+				return { type: 'flowRest', at, key: `flow-rest:${this.start}:${at}`, value: this.limits.rest / MIN };
+			}
+			return null;
 		}
 		const m = app.settings.break_reminder_min;
 		if (this.active === 'work' && m && t - this.since >= m * MIN) {
@@ -327,7 +369,10 @@ function persist() {
 			KEY,
 			JSON.stringify({
 				v: 1,
-				flow: { active: flow.active, since: flow.since, totals: flow.totals, start: flow.start },
+				flow: {
+					active: flow.active, since: flow.since, totals: flow.totals, start: flow.start,
+					pairId: flow.pairId, parked: flow.parked, lastPhase: flow.lastPhase, limits: flow.limits, completed: flow.completed
+				},
 				pomo: {
 					phase: pomo.phase,
 					cycle: pomo.cycle,
@@ -360,6 +405,11 @@ export async function saveLiveTimers() {
 /** Deja los dos relojes a cero y borra su copia en localStorage. */
 export function resetTimers() {
 	flow.active = null;
+	flow.completed = { work: 0, rest: 0 };
+	flow.pairId = null;
+	flow.parked = {};
+	flow.lastPhase = 'work';
+	flow.limits = { work: 90 * MIN, rest: 30 * MIN };
 	flow.since = 0;
 	flow.totals = { work: 0, rest: 0 };
 	flow.start = 0;
@@ -379,7 +429,7 @@ export function restoreTimers() {
 	} catch {
 		saved = null;
 	}
-	if (saved?.v === 1 && saved.flow && saved.pomo) {
+	if (saved !== null && saved.v === 1 && saved.flow && saved.pomo) {
 		Object.assign(flow, saved.flow);
 		Object.assign(pomo, saved.pomo);
 	} else {

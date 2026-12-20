@@ -29,6 +29,7 @@ UPDATE settings SET
     notify_flow = $16,
     break_reminder_min = $17,
     sound_tone = $18,
-    sound_repeat = $19
+    sound_repeat = $19,
+    clock_style = $20
 WHERE user_id = $1
 RETURNING *;

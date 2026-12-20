@@ -350,14 +350,14 @@ class Notify {
 					icon: 'rest',
 					title: () => t().flowRestDone(durMin(e.value)),
 					msg: () => t().flowRestBody,
-					actions: [act(() => t().backToWork, () => flow.active === 'rest', () => flow.toggle('work'), true)]
+					actions: [act(() => t().backToWork, () => flow.live && !flow.active && !flow.left('rest') && !pomo.running, () => flow.toggle('work'), true)]
 				};
 			case 'flowReminder':
 				return {
 					icon: 'clock',
 					title: () => t().reminderTitle(durMin(e.value)),
 					msg: () => t().reminderBody,
-					actions: [act(() => t().startRest, () => flow.active === 'work', () => flow.toggle('rest'), true)]
+					actions: [act(() => t().pauseBtn, () => flow.active === 'work', () => flow.pauseRunning(), true)]
 				};
 		}
 	}

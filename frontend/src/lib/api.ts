@@ -25,6 +25,7 @@ export interface Settings {
 	week_start: 'mon' | 'sun';
 	h12: boolean;
 	show_seconds: boolean;
+	clock_style: 'circular' | 'digital' | 'analog' | 'flip';
 	chain_phases: boolean;
 	timezone: string;
 	pomo_work_min: number;
@@ -47,6 +48,13 @@ export interface Settings {
 /** Tonos sintetizados con Web Audio (ver notify.svelte.ts), en el orden del selector. */
 export const TONES = ['bell', 'soft', 'digital', 'wood', 'glass', 'gong', 'bubble', 'harp', 'marimba', 'pulse', 'breeze', 'zen'] as const;
 export type Tone = (typeof TONES)[number];
+
+export interface PomoPreset {
+	id: number;
+	work_min: number;
+	rest_min: number;
+	cycles: number;
+}
 
 export interface Pair {
 	id: number;
@@ -108,6 +116,9 @@ export const api = {
 	settings: () => request<Settings>('GET', '/settings'),
 	updateSettings: (b: Partial<Settings>) => request<Settings>('PATCH', '/settings', b),
 	pairs: () => request<Pair[]>('GET', '/pairs'),
+	presets: () => request<PomoPreset[]>('GET', '/pomo-presets'),
+	savePreset: (preset: Omit<PomoPreset, 'id'>) => request<PomoPreset[]>('POST', '/pomo-presets', preset),
+	deletePreset: (id: number) => request<PomoPreset[]>('DELETE', `/pomo-presets/${id}`),
 	createPair: (b: { work_min: number; rest_min: number }) => request<Pair[]>('POST', '/pairs', b),
 	updatePair: (id: number, b: Partial<Omit<Pair, 'id'>>) => request<Pair[]>('PATCH', `/pairs/${id}`, b),
 	deletePair: (id: number) => request<Pair[]>('DELETE', `/pairs/${id}`),

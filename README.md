@@ -1,7 +1,7 @@
 # Flowtime
 
 Aplicación web para registrar sesiones de concentración y descanso.
-Combina el seguimiento libre de **Flowtime** con los ciclos programados de **Pomodoro**
+Combina los intervalos manuales de **Flowtime** con los ciclos programados de **Pomodoro**
 en un mismo historial, con estadísticas semanales y exportación a CSV.
 
 [Inicio rápido](#inicio-rápido) · [Arquitectura](#arquitectura) · [API](docs/api.md) · [Guía de desarrollo](docs/desarrollo.md)
@@ -12,10 +12,24 @@ en un mismo historial, con estadísticas semanales y exportación a CSV.
 
 | | Flowtime | Pomodoro |
 | --- | --- | --- |
-| Medición | Dos cronómetros de trabajo y descanso | Cuenta regresiva por fase |
+| Medición | Dos cuentas regresivas que se detienen en cero | Cuenta regresiva por fase |
 | Cambio de fase | Manual, según el ritmo de trabajo | Automático o manual al finalizar cada intervalo |
-| Configuración | Pares de referencia, como 50 min de trabajo y 10 min de descanso | Duración de cada fase y número de ciclos |
-| Avisos | Recordatorio de pausa y fin del descanso sugerido | Fin de fase y ciclo completado |
+| Configuración | Intervalos de trabajo y descanso, por ejemplo 50 y 10 minutos | Duración de cada fase y número de ciclos |
+| Avisos | Recordatorio de pausa y fin del descanso | Fin de fase y ciclo completado |
+
+En Flowtime, cada reloj parte de la duración del intervalo seleccionado. Al cambiar de intervalo,
+el reloj activo sigue contando y el nuevo intervalo queda bloqueado hasta la pausa o el fin de la fase. Al llegar a cero,
+la fase se detiene hasta la siguiente acción. Si se inicia otro bloque de la misma fase,
+el historial conserva el tiempo del bloque anterior al guardar la sesión.
+
+En Pomodoro, **Guardar configuración** conserva los minutos de trabajo, descanso y
+el número de ciclos en la cuenta. La selección de otra configuración se habilita al
+terminar la sesión y deja el reloj listo para iniciar.
+
+En **Configuración → Temporizadores**, el estilo de reloj se aplica a ambos modos.
+La vista previa permite comparar cuatro estilos antes de elegir uno para la cuenta.
+El estilo circular muestra el progreso en un anillo, el digital incluye una barra,
+el analógico utiliza agujas y el estilo Flip muestra tarjetas partidas animadas.
 
 El panel agrupa las sesiones de ambos modos por día según la zona horaria de la cuenta.
 La semana puede comenzar el lunes o el domingo. Tanto la interfaz como la exportación CSV
@@ -71,7 +85,7 @@ reenvía `/api/*` al [servidor HTTP en Go](backend/internal/api/server.go).
 ## Desarrollo y pruebas
 
 La compilación de las imágenes ejecuta `go vet`, `go test` y `npm run check`.
-Las pruebas de extremo a extremo se ejecutan por separado con Puppeteer y Chrome.
+Las [pruebas de navegador](tests/) usan TypeScript en modo estricto, Puppeteer y Chrome.
 
 | Referencia | Contenido |
 | --- | --- |

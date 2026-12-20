@@ -38,8 +38,9 @@
 		let run: boolean, txt: string;
 		if (m === 'flow') {
 			run = !!flow.active;
-			const ph = flow.active ?? 'work';
-			txt = `${ph === 'work' ? t.work : t.rest} ${hms(flow.elapsed(ph), app.settings.show_seconds)}`;
+			const ph = flow.active ?? flow.lastPhase;
+			txt = `${ph === 'work' ? t.work : t.rest} ${hms(flow.left(ph), app.settings.show_seconds)}`;
+			if (!run && !flow.left(ph)) return { run, txt: `${t.completed} · ${txt}` };
 		} else {
 			run = pomo.running;
 			txt = `${pomo.phase === 'work' ? t.work : t.rest} ${mmss(pomo.leftAt())}`;

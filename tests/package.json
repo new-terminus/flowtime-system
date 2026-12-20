@@ -4,9 +4,15 @@
   "type": "module",
   "description": "Prueba de punta a punta del frontend con Chrome sin interfaz (puppeteer-core, --remote-debugging-pipe)",
   "scripts": {
-    "test": "node e2e.mjs ../../artifacts/capturas"
+    "check": "tsc --noEmit",
+    "test": "npm run check && node e2e.ts ../artifacts/capturas",
+    "test:clocks": "npm run check && node clocks.ts && node presets.ts"
   },
   "dependencies": {
     "puppeteer-core": "^26.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2"
   }
 }

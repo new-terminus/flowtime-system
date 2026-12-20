@@ -1,14 +1,14 @@
 // Capturas de las cuatro pantallas a 1920×1080, 1366×768 y 400×820 con la cuenta de ejemplo
 // y una sesión en curso (Flowtime en marcha y Pomodoro empezado).
-// Uso: node capturas.mjs <carpeta> <etiqueta>   p. ej. node capturas.mjs ../../artifacts/capturas antes
+// Uso: node capturas.ts <carpeta> <etiqueta>   p. ej. node capturas.ts ../artifacts/capturas antes
 // Deja <carpeta>/60-<etiqueta>-<pantalla>-<ancho>x<alto>.png. Necesita `flowtime seed`.
 // PREFIJO cambia el 60 y TAMANOS los tamaños, p. ej. PREFIJO=70 TAMANOS=1920x1080,390x844.
-import { BASE, launchBrowser } from './browser.mjs';
+import { BASE, launchBrowser, loginDemo } from './browser.ts';
 import fs from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
 
-const [OUT = '../../artifacts/capturas', TAG = 'despues'] = process.argv.slice(2);
+const [OUT = '../artifacts/capturas', TAG = 'despues'] = process.argv.slice(2);
 fs.mkdirSync(OUT, { recursive: true });
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const browser = await launchBrowser();
 const ctx = await browser.createBrowserContext();
@@ -16,19 +16,12 @@ const p = await ctx.newPage();
 await p.emulateTimezone('America/Lima');
 await p.setViewport({ width: 1366, height: 768, deviceScaleFactor: 1 });
 await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
-const st = await p.evaluate(() =>
-	fetch('/api/auth/login', {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ email: 'nora@ejemplo.com', password: 'flowtime' })
-	}).then((r) => r.status)
-);
-if (st !== 200) throw new Error(`No se pudo entrar con la cuenta de ejemplo (${st}); ejecuta flowtime seed`);
-await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+await loginDemo(p);
+await p.goto(BASE + '/inicio', { waitUntil: 'networkidle0' });
 await p.click('button[aria-label="Iniciar Pomodoro"]');
 await p.waitForSelector('#h-pomo');
 await sleep(1500);
-await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+await p.goto(BASE + '/inicio', { waitUntil: 'networkidle0' });
 await p.click('button[aria-label="Iniciar Flowtime"]');
 await p.waitForSelector('#h-flow');
 await sleep(1500);

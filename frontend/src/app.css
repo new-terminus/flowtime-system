@@ -64,7 +64,7 @@
 body { margin:0; font:var(--fw-body) var(--fs-body)/1.45 var(--font); -webkit-font-smoothing:antialiased }
 button,input,output,select { font:inherit; color:inherit }
 .wrap { container:app / inline-size }
-.app { position:relative; display:grid; grid-template-columns:16.5rem minmax(0,1fr); min-height:49rem; color:#f5f2fa; background:#0c0c0c; border-radius:var(--radius,1.2rem); overflow:hidden; overflow:clip; color-scheme:dark }
+.app { position:relative; display:grid; grid-template-columns:16.5rem minmax(0,1fr); color:#f5f2fa; background:#0c0c0c; overflow:clip; color-scheme:dark }
 svg.i { width:1.6rem; height:1.6rem; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none }
 .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
 [hidden] { display:none !important }
@@ -86,7 +86,7 @@ aside nav { flex:1; display:flex; flex-direction:column; min-height:0 }
 /* Indicador de la sección activa: uno por grupo. Dentro del grupo se desliza entre elementos
    (--i); entre grupos, el que se deja se desvanece y el nuevo aparece en su sitio (.fade: solo
    opacidad). La casilla activa se vuelve transparente y deja ver el indicador bajo el icono. */
-.nav-ind { position:absolute; z-index:1; top:0; left:0; width:100%; height:2.9rem; border-radius:var(--inset-r); background:linear-gradient(90deg,#7019e92e,#7019e900 80%); pointer-events:none; translate:0 calc(var(--i) * (2.9rem + var(--s-2))); transition:translate .28s var(--ease),opacity .2s ease }
+.nav-ind { --i:0; position:absolute; z-index:1; top:0; left:0; width:100%; height:2.9rem; border-radius:var(--inset-r); background:linear-gradient(90deg,#7019e92e,#7019e900 80%); pointer-events:none; translate:0 calc(var(--i) * (2.9rem + var(--s-2))); transition:translate .28s var(--ease),opacity .2s ease }
 .nav-ind.fade { transition:opacity .2s ease }
 .nav-ind.off { opacity:0 }
 .nav-end .nav-ind { top:var(--s-4) }
@@ -200,6 +200,35 @@ h2 { font-size:var(--fs-body); font-weight:var(--fw-strong) }
 .tick.major { stroke:#463b55; stroke-width:1.6 }
 .pread { position:absolute; inset:0; display:grid; place-content:center; justify-items:center; gap:3cqi }
 .ptime { font-size:19.5cqi }
+.digital .time,.digital .ptime { font-weight:500; letter-spacing:-.045em; font-size:21cqi }
+.digital .ptime { font-size:25cqi }
+.digital .meter { position:absolute; inset:69% 2% auto; height:2.2cqi; border-radius:2cqi; background:#2b2435 }
+.digital .meter span { display:block; height:100%; border-radius:inherit; background:var(--c); box-shadow:0 0 4cqi color-mix(in srgb,var(--c) 45%,transparent) }
+.analog .track,.analog .arc { stroke-width:1.2%; r:48% }
+.analog .hands { transform:none; stroke-linecap:round; text-anchor:middle; fill:#baaecb; font-size:8px; font-weight:550 }
+.hands .mark { stroke:#554861; stroke-width:.8 }
+.hands .major { stroke:#b7a8ca; stroke-width:1.5 }
+.analog .time,.analog .pread { inset:70% auto auto 50%; transform:translate(-50%,-50%); padding:1cqi 3cqi; border-radius:2cqi; background:#17131e; gap:1.6cqi }
+.analog .time,.analog .ptime { font-size:9cqi; font-weight:500; letter-spacing:-.02em }
+.analog .pcycle i { width:1.6cqi; height:1.6cqi }
+.flip-row { position:absolute; inset:0; display:flex; align-items:center; gap:2.55cqi }
+.stage .flip { display:flex; flex-direction:column; justify-content:center; gap:var(--s-4) }
+.stage .flip-row,.stage .flip .pread { position:static }
+.dial.flip,.pdial.flip { aspect-ratio:auto }
+.dial.flip { width:min(100%,calc(26rem + var(--x) * .18)); height:calc(17.8rem + var(--x) * .135) }
+.pdial.flip { width:min(100%,calc(34rem + var(--x) * .18)); height:calc(23.6rem + var(--x) * .14) }
+#clock-style { container-type:inline-size; border:0; margin:0; padding:0 0 var(--s-4); min-width:0; --c:#9d5cff; --ring:.4rem }
+#clock-style legend { padding:var(--s-3) 0 }
+.face-options { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--s-3) }
+.face-options label { position:relative; cursor:pointer; text-align:center; padding:var(--s-3); border:1px solid #302837; border-radius:1rem; color:#c6bcd4; background:#100e13; font-size:var(--fs-small); font-weight:var(--fw-strong) }
+.face-options label:hover { border-color:#725395 }
+.face-options label:has(:checked) { background:#21172f; border-color:var(--c); color:#fff }
+.face-options label:has(:focus-visible) { outline:2px solid #c9b2ff; outline-offset:2px }
+.face-options input { position:absolute; top:var(--s-2); right:var(--s-2); margin:0; accent-color:#9146ed; width:13px; height:13px }
+.face-options .pdial { width:min(100%,10rem); height:auto; aspect-ratio:1; margin:var(--s-4) auto var(--s-2) }
+@container (max-width: 490px) {
+  .face-options { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
 .pcycle { display:flex; gap:2.1cqi }
 .pcycle i { width:2.5cqi; height:2.5cqi; border-radius:50%; background:#2d2638 }
 .pcycle i.done { background:#9d5cff }
@@ -218,6 +247,14 @@ h2 { font-size:var(--fs-body); font-weight:var(--fw-strong) }
 
 /* Flowtime: panel de pares */
 .list { display:grid; gap:var(--s-2); margin:0; padding:0; list-style:none }
+.pair.running .pick { padding-inline:var(--s-2) 9.8rem; border-color:#49316c }
+.pair.running .pick[aria-pressed="true"] { border-color:#7a45c4 }
+.pair.running .pick span { gap:var(--s-1); white-space:nowrap }
+.running-pair { position:absolute; right:var(--s-2); display:grid; grid-template-columns:auto auto; align-items:center; column-gap:var(--s-2); text-align:right; font-size:var(--fs-small); color:#dfceff; font-variant-numeric:tabular-nums; pointer-events:none }
+.running-pair small { color:#c199ff; font-size:var(--fs-section) }
+.running-pair .ib { grid-column:2; grid-row:1 / 3; width:2.8rem; height:2.8rem; pointer-events:auto; background:#2d2040; border-color:#49316c; color:#e6dcff }
+.running-pair .ib:hover { background:#49316c }
+.clock .actions button:disabled { opacity:.42; cursor:not-allowed }
 .pair { position:relative; display:flex; align-items:center }
 .pick { flex:1; display:grid; gap:var(--s-1); min-width:0; padding:var(--s-3) var(--s-8) var(--s-3) var(--s-3); text-align:left; font-size:var(--fs-body); color:#d9d0e6; cursor:pointer }
 .pick:hover { border-color:#3d2b55 }
@@ -250,6 +287,14 @@ form.add { display:grid; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-
 .bar span.r i { background:#c9b2ff }
 .psettings { display:grid; gap:var(--s-2) }
 .psettings .panel-head { grid-column:1/-1; margin-bottom:0 }
+.presets,.preset-hint { grid-column:1/-1 }
+.psettings .preset-head { border-top:1px solid var(--card-bd); margin-top:var(--s-2); padding-top:var(--s-4) }
+.preset-hint { color:#b7aac9; font-size:var(--fs-small) }
+.presets .pick { grid-template-columns:1fr auto; padding-right:3.8rem }
+.presets .preset-count { grid-column:2; grid-row:1 / 3; color:#c9b2ff }
+.presets .pick:disabled { cursor:default }
+.presets .del { opacity:.65 }
+.presets .del:hover { opacity:1 }
 .step { display:flex; align-items:center; gap:var(--s-2); padding:var(--s-1) var(--s-1) var(--s-1) var(--s-3) }
 .step > .i { width:1.4rem; height:1.4rem; color:#9d5cff }
 .step.r > .i { color:#c9b2ff }
@@ -283,7 +328,7 @@ form.add { display:grid; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-
 .switch:checked::before { translate:1.4rem 0; background:#fff }
 /* Volumen: pista con el tramo activo en violeta (--v) y la cifra al lado */
 .vol { display:flex; flex:0 1 30rem; align-items:center; gap:var(--s-3); min-width:0 }
-.vol input { flex:1; min-width:0; height:2rem; margin:0; appearance:none; background:none; cursor:pointer }
+.vol input { --v:0%; flex:1; min-width:0; height:2rem; margin:0; appearance:none; background:none; cursor:pointer }
 .vol input::-webkit-slider-runnable-track { height:.5rem; border-radius:.3rem; background:linear-gradient(90deg,#7019e9 var(--v),#2a2333 var(--v)) }
 .vol input::-moz-range-track { height:.5rem; border-radius:.3rem; background:linear-gradient(90deg,#7019e9 var(--v),#2a2333 var(--v)) }
 .vol input::-webkit-slider-thumb { appearance:none; width:1.6rem; height:1.6rem; margin-top:-.55rem; border:2px solid #9249fa; border-radius:50%; background:#fff }
@@ -428,9 +473,12 @@ html,body { background:#0c0c0c; color-scheme:dark }
    ventana y se queda fija mientras el contenido se desplaza, con Mi cuenta anclado abajo. Para
    eso .app recorta con overflow:clip y no con hidden: hidden la convertiría en contenedor de
    scroll y el sticky dejaría de funcionar (la barra subía con la página y se cortaba). */
-body { min-height:100vh; min-height:100dvh }
-.app { min-height:100vh; min-height:100dvh; border-radius:0 }
-aside { position:sticky; top:0; align-self:start; height:100vh; height:100dvh }
+body,.app,.pub { min-height:100vh }
+aside { position:sticky; top:0; align-self:start; height:100vh }
+@supports (height:100dvh) {
+  body,.app,.pub { min-height:100dvh }
+  aside { height:100dvh }
+}
 .menu { position:fixed }
 .btn:disabled:hover { background:#1a1324; border-color:#3d2b55 }
 .btn.danger:disabled:hover { border-color:#4a2433; background:#1d1116 }
@@ -440,7 +488,7 @@ aside { position:sticky; top:0; align-self:start; height:100vh; height:100dvh }
    Mismo lenguaje que la app: negro y violeta, Geist, tarjetas y anillos. Las vistas del sistema
    reutilizan las clases reales (.clock, .dial, .week, .bars, .stage, .pdial, .toast…) con datos
    fijos. Las medidas siguen en rem (crecen con la ventana) y el texto en px fijos. */
-.pub { display:flex; flex-direction:column; min-height:100vh; min-height:100dvh; overflow-x:clip; color:#f5f2fa; color-scheme:dark;
+.pub { display:flex; flex-direction:column; overflow-x:clip; color:#f5f2fa; color-scheme:dark;
   background:radial-gradient(70rem 46rem at 82% -12%,#7019e924,transparent 70%),radial-gradient(56rem 36rem at -12% 28%,#3d18801f,transparent 70%),#0c0c0c }
 .pub .toasts { --aside:0px }
 .pub a { color:inherit }

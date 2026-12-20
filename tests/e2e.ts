@@ -1,13 +1,33 @@
 // Prueba de punta a punta del frontend de Flowtime con Chrome sin interfaz.
-import { BASE, launchBrowser } from './browser.mjs';
+import type { Page } from 'puppeteer-core';
+import { BASE, launchBrowser } from './browser.ts';
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import type { Settings, Tone, Week } from '../frontend/src/lib/api.ts';
 
-const OUT = process.argv[2];
+type Sound = { tone: Tone; times: number; volume: number };
+
+declare global {
+	interface Window {
+		requireElement<T extends Element = HTMLElement>(selector: string, root?: ParentNode): T;
+		__noReload?: boolean;
+		__vt: number;
+		__notes: { title: string; body?: string; via: 'api' | 'sw' }[];
+		__asked: number;
+		__sounds: Sound[];
+		__ctx: number;
+	}
+	interface WindowEventMap {
+		'flowtime:sound': CustomEvent<Sound>;
+	}
+}
+
+const OUT = process.argv[2] ?? '../artifacts/capturas';
 fs.mkdirSync(OUT, { recursive: true });
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const results = [];
-const errors = [];
-const ok = (name, cond, extra = '') => {
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const results: string[] = [];
+const errors: string[] = [];
+const ok = (name: string, cond: boolean, extra: unknown = '') => {
 	results.push(`${cond ? 'OK  ' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`);
 	console.log(results.at(-1));
 };
@@ -17,8 +37,17 @@ const browser = await launchBrowser();
 // Durante el cambio de vista (View Transition, ~220 ms) los clics van a la raíz del documento.
 // Igual que haría una persona, se espera a que termine: tras cada waitForSelector y antes de
 // cada clic.
-const settle = (page) => page.waitForFunction(() => !document.activeViewTransition, { polling: 'raf', timeout: 3000 });
-function patch(page) {
+const settle = (page: Page) => page.waitForFunction(() => !document.activeViewTransition, { polling: 'raf', timeout: 3000 });
+async function patch(page: Page) {
+	page.on('pageerror', (e) => errors.push(`[pageerror] ${e instanceof Error ? e.message : String(e)}`));
+	// Los callbacks de Puppeteer se ejecutan en el navegador, sin acceso al ámbito de Node.
+	await page.evaluateOnNewDocument(() => {
+		window.requireElement = <T extends Element>(selector: string, root: ParentNode = document) => {
+			const element = root.querySelector<T>(selector);
+			if (!element) throw new Error(`No se encontró el elemento ${selector}`);
+			return element;
+		};
+	});
 	const wait = page.waitForSelector.bind(page);
 	page.waitForSelector = async (...args) => {
 		const r = await wait(...args);
@@ -28,30 +57,30 @@ function patch(page) {
 	return page;
 }
 
-async function newPage(width, height) {
-	const page = patch(await browser.newPage());
+async function newPage(width: number, height: number) {
+	const page = await patch(await browser.newPage());
 	await page.setViewport({ width, height, deviceScaleFactor: 1 });
 	await page.emulateTimezone('America/Lima');
 	page.on('console', (m) => m.type() === 'error' && errors.push(`[console] ${m.text()}`));
 	page.on('response', (r) => r.status() >= 400 && errors.push(`[http] ${r.status()} ${r.request().method()} ${r.url()}`));
-	page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+
 	return page;
 }
 // Quita de la lista un error esperado (p. ej. un 401 o 409 provocado a propósito).
-const dropError = (match) => {
+const dropError = (match: (line: string) => boolean) => {
 	const i = errors.findLastIndex(match);
 	if (i >= 0) errors.splice(i, 1);
 };
-const shot = (page, name) => page.screenshot({ path: `${OUT}/${name}.png`, fullPage: true });
-const text = (page, sel) => page.$eval(sel, (e) => e.textContent.trim());
-const click = async (page, sel) => {
+const shot = (page: Page, name: string) => page.screenshot({ path: `${OUT}/${name}.png`, fullPage: true });
+const text = (page: Page, sel: string) => page.$eval(sel, (e) => e.textContent.trim());
+const click = async (page: Page, sel: string) => {
 	await settle(page);
 	await page.click(sel);
 };
 // Espera a que aparezca un aviso que empiece por `prefix` (o cualquiera si no se indica) y
 // devuelve su texto. Puede haber hasta 3 avisos a la vez; se busca del más nuevo al más viejo.
-const toast = async (page, prefix = '') => {
-	const find = (p) =>
+const toast = async (page: Page, prefix = '') => {
+	const find = (p: string) =>
 		[...document.querySelectorAll('.toast .toast-msg')]
 			.map((e) => e.textContent.replace(/\s+/g, ' ').trim())
 			.reverse()
@@ -61,7 +90,7 @@ const toast = async (page, prefix = '') => {
 	} catch {}
 	return (await page.evaluate(find, prefix)) ?? (await page.evaluate(find, '')) ?? '';
 };
-const clearType = async (page, sel, value) => {
+const clearType = async (page: Page, sel: string, value: string) => {
 	await settle(page);
 	await page.click(sel);
 	await page.keyboard.down('Control'); await page.keyboard.press('KeyA'); await page.keyboard.up('Control');
@@ -98,23 +127,24 @@ await click(page, 'button[aria-label="Iniciar Flowtime"]');
 await page.waitForSelector('#h-flow');
 await sleep(3200);
 await click(page, 'button[aria-label="Iniciar descanso"]');
+ok('Flowtime: iniciar el descanso pausa el trabajo', !(await page.$('.work.on')) && !!(await page.$('.rest.on')));
 // El reloj se pinta cada 250 ms: 2,6 s dejan margen para leer al menos 2 s.
 await sleep(2600);
 const workT = await text(page, '.clock.work .time');
 const restT = await text(page, '.clock.rest .time');
-ok('Flowtime: el reloj de trabajo avanzó', workT >= '00:00:03', workT);
-ok('Flowtime: el reloj de descanso avanza', restT >= '00:00:02', restT);
+ok('Flowtime: el trabajo descuenta desde 90 minutos', workT <= '01:29:57' && workT > '01:29:40', workT);
+ok('Flowtime: el descanso descuenta desde 30 minutos', restT <= '00:29:58' && restT > '00:29:40', restT);
 ok('Flowtime: punto "en curso" en la barra lateral', !!(await page.$('.nav-item .live.run')));
 await shot(page, '04-flowtime-en-curso-1100');
 await page.reload({ waitUntil: 'networkidle0' });
 await sleep(600);
 const restAfter = await text(page, '.clock.rest .time');
-ok('Flowtime: sobrevive a la recarga', restAfter >= '00:00:02' && !!(await page.$('.clock.rest.on')), restAfter);
+ok('Flowtime: sobrevive a la recarga', restAfter < restT && restAfter > '00:29:30' && !!(await page.$('.clock.rest.on')), restAfter);
 // Panel de pares: añadir uno nuevo
-await click(page, 'button[aria-label="Nuevo par"]');
+await click(page, 'button[aria-label="Nuevo intervalo"]');
 await page.type('form.add input[placeholder="90"]', '40');
 await page.type('form.add input[placeholder="30"]', '8');
-await click(page, 'button[aria-label="Guardar par"]');
+await click(page, 'button[aria-label="Guardar intervalo"]');
 await page.waitForSelector('.pick[aria-label="Trabajo 40 min, descanso 8 min"][aria-pressed="true"]');
 ok('Flowtime: nuevo par creado y seleccionado', (await text(page, '.clock.work .guide')) === '40 min');
 // Borrar el par recién creado
@@ -204,7 +234,7 @@ await shot(page, '11-sesion-cerrada-1100');
 // Volver a entrar con el correo y la contraseña nuevos
 await click(page, '#cta-signin');
 await page.waitForSelector('#f-pass');
-const pre = await page.$eval('#f-email', (e) => e.value);
+const pre = await page.$eval('input#f-email', (e) => e.value);
 ok('Entrar: correo prerrellenado', pre === email2, pre);
 await page.type('#f-pass', 'nueva123');
 await click(page, '#auth-form button[type=submit]');
@@ -222,7 +252,7 @@ await page.waitForSelector('#h-flow');
 await sleep(2200);
 ok('400 px: panel de pares plegado al abrir', !(await page.$('#panel')));
 await shot(page, '13-flowtime-400');
-await click(page, 'button[aria-label="Pares de trabajo y descanso"]');
+await click(page, 'button[aria-label="Intervalos de trabajo y descanso"]');
 await sleep(200);
 await shot(page, '14-flowtime-pares-400');
 await click(page, 'button[aria-label="Terminar y guardar sesión"]');
@@ -265,20 +295,20 @@ await page.close();
 // ---------------- Idiomas e inicio de semana ----------------
 
 // Palabras de la interfaz en español que no deben quedar con el inglés activo.
-const SPANISH = /\b(Inicio|Configuración|Mi cuenta|Cerrar|Trabajo|trabajo|Descanso|descanso|Historial|historial|Sesión|sesión|sesiones|Empezar|Iniciar|Abrir|Pares|Ajustes|Comenzar|Reiniciar|Reanudar|Pausar|Saltar|Menos|Más|Guardar|Guardado|Cancelar|Eliminar|Nombre|Correo|Contraseña|Idioma|Pantalla|Lunes|Domingo|Formato|Segundos|Encadenar|Datos|Borrar|Esta semana|Últimos|Hoy|Ayer|Entrar|Crear cuenta|Acceso|Navegación|en curso|En pausa|en pausa|Sin sesión|Cuenta|Temporizador|Ciclo|Ciclos|Completado|Pendiente|Nuevo par|Ver todo|Ver menos|Cambiar|Actual|Nueva|Aún|todavía|reciente|Notificaciones|Sonido|Volumen|Probar|Avisos|Recordatorio|Desactivado|Omitir|Foco)\b/;
+const SPANISH = /\b(Inicio|Configuración|Mi cuenta|Cerrar|Trabajo|trabajo|Descanso|descanso|Historial|historial|Sesión|sesión|sesiones|Empezar|Iniciar|Abrir|Intervalos|Ajustes|Comenzar|Reiniciar|Reanudar|Pausar|Saltar|Menos|Más|Guardar|Guardado|Cancelar|Eliminar|Nombre|Correo|Contraseña|Idioma|Pantalla|Lunes|Domingo|Formato|Segundos|Encadenar|Datos|Borrar|Esta semana|Últimos|Hoy|Ayer|Entrar|Crear cuenta|Acceso|Navegación|en curso|En pausa|en pausa|Sin sesión|Cuenta|Temporizador|Ciclo|Ciclos|Completado|Pendiente|Nuevo intervalo|Ver todo|Ver menos|Cambiar|Actual|Nueva|Aún|todavía|reciente|Notificaciones|Sonido|Volumen|Probar|Avisos|Recordatorio|Desactivado|Omitir|Foco)\b/;
 
 // Texto visible y oculto (incluidas las etiquetas accesibles y la ventana cerrada) salvo las
 // opciones del selector de idioma, que muestran cada idioma en su propio nombre.
-const leftovers = (page) =>
+const leftovers = (page: Page) =>
 	page.evaluate((src) => {
 		const re = new RegExp(src);
-		const found = new Set();
+		const found = new Set<string>();
 		const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
 		for (let n = walk.nextNode(); n; n = walk.nextNode()) {
 			const el = n.parentElement;
 			if (!el || el.closest('option, script, style')) continue;
-			const m = n.textContent.match(re);
-			if (m) found.add(`${m[0]} («${n.textContent.trim().slice(0, 40)}»)`);
+			const m = (n.textContent ?? '').match(re);
+			if (m) found.add(`${m[0]} («${(n.textContent ?? '').trim().slice(0, 40)}»)`);
 		}
 		for (const el of document.querySelectorAll('[aria-label],[title],[placeholder]')) {
 			for (const a of ['aria-label', 'title', 'placeholder']) {
@@ -289,14 +319,15 @@ const leftovers = (page) =>
 		return [...found];
 	}, SPANISH.source);
 
-const checkEnglish = async (page, where) => {
+const checkEnglish = async (page: Page, where: string) => {
 	const left = await leftovers(page);
 	ok(`English: sin español en ${where}`, left.length === 0, left.join(', '));
 };
 
 // Iniciales y totales esperados de la semana actual, a partir de la API.
-const weekFromApi = (page) => page.evaluate(() => fetch('/api/sessions/week').then((r) => r.json()));
-const fmtDur = (secs) => {
+const settingsFromApi = (page: Page) => page.evaluate(() => fetch('/api/settings').then((r): Promise<Settings> => r.json()));
+const weekFromApi = (page: Page) => page.evaluate(() => fetch('/api/sessions/week').then((r): Promise<Week> => r.json()));
+const fmtDur = (secs: number) => {
 	if (secs > 0 && secs < 60) return '<1 min';
 	const m = Math.round(secs / 60);
 	if (m <= 0) return '0 min';
@@ -305,7 +336,7 @@ const fmtDur = (secs) => {
 const INITIALS = { es: ['D', 'L', 'M', 'X', 'J', 'V', 'S'], en: ['S', 'M', 'T', 'W', 'T', 'F', 'S'] };
 const TODAY = { es: 'Hoy', en: 'Today' };
 
-async function checkWeek(page, lang, weekStart, tag) {
+async function checkWeek(page: Page, lang: Settings['lang'], weekStart: Settings['week_start'], tag: string) {
 	const nav = await page.$$('button.nav-item');
 	await nav[0].click(); // Inicio / Home
 	await page.waitForSelector('#h-home');
@@ -329,7 +360,7 @@ async function checkWeek(page, lang, weekStart, tag) {
 	return w;
 }
 
-async function setWeekStart(page, weekStart) {
+async function setWeekStart(page: Page, weekStart: Settings['week_start']) {
 	const nav = await page.$$('button.nav-item');
 	await nav[3].click(); // Configuración / Settings
 	await page.waitForSelector('#pref-lang');
@@ -338,12 +369,12 @@ async function setWeekStart(page, weekStart) {
 	await sleep(500);
 }
 
-async function i18nPass(width, height, tag) {
+async function i18nPass(width: number, height: number, tag: string) {
 	const page = await newPage(width, height);
 	await page.goto(BASE + '/', { waitUntil: 'networkidle0' });
 	const em = `idioma${Date.now()}@ejemplo.com`;
 	await page.evaluate(async (em) => {
-		const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+		const post = (url: string, body: unknown) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 		await post('/api/auth/signup', { name: 'Iris Prueba', email: em, password: 'secreto1', timezone: 'America/Lima' });
 		const end = Date.now() - 60_000;
 		await post('/api/sessions', { mode: 'flowtime', started_at: new Date(end - 50 * 60_000).toISOString(), ended_at: new Date(end).toISOString(), work_seconds: 2400, rest_seconds: 600, cycles_completed: 0 });
@@ -363,7 +394,7 @@ async function i18nPass(width, height, tag) {
 	ok(`${tag}: aviso en inglés`, (await toast(page, 'Language')) === 'Language: English');
 	ok(`${tag}: cambio sin recargar`, await page.evaluate(() => window.__noReload === true));
 	ok(`${tag}: <html lang="en">`, (await page.$eval('html', (e) => e.lang)) === 'en');
-	ok(`${tag}: idioma guardado en la cuenta`, (await page.evaluate(() => fetch('/api/settings').then((r) => r.json()))).lang === 'en');
+	ok(`${tag}: idioma guardado en la cuenta`, (await settingsFromApi(page)).lang === 'en');
 	ok(`${tag}: título de Settings`, (await text(page, '#h-set')) === 'Settings');
 	await click(page, 'button[aria-controls="pw-form"]');
 	await click(page, '#pw-form button[type=submit]');
@@ -390,8 +421,8 @@ async function i18nPass(width, height, tag) {
 	await click(page, 'button[aria-label="Start Flowtime"]');
 	await page.waitForSelector('#h-flow');
 	await sleep(1500);
-	if (!(await page.$('#panel'))) await click(page, 'button[aria-label="Work and break pairs"]');
-	await click(page, 'button[aria-label="New pair"]');
+	if (!(await page.$('#panel'))) await click(page, 'button[aria-label="Work and break intervals"]');
+	await click(page, 'button[aria-label="New interval"]');
 	await sleep(200);
 	ok(`${tag}: Flowtime en marcha con etiquetas en inglés`, !!(await page.$('button[aria-label="Pause work"]')));
 	await checkEnglish(page, `Flowtime (${tag})`);
@@ -461,10 +492,10 @@ await i18nPass(400, 820, '400 px');
 // Sin sesión: el idioma sale del navegador (inglés si lo pide, si no español).
 {
 	const ctx = await browser.createBrowserContext();
-	const p = patch(await ctx.newPage());
+	const p = await patch(await ctx.newPage());
 	await p.setViewport({ width: 1100, height: 760, deviceScaleFactor: 1 });
 	await p.emulateTimezone('America/Lima');
-	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+
 	await p.evaluateOnNewDocument(() => {
 		Object.defineProperty(navigator, 'language', { get: () => 'en-US' });
 	});
@@ -531,7 +562,7 @@ if (process.env.DEMO) {
 	const SIZES = [[1366, 768], [1920, 1080], [2560, 1440], [1100, 760], [400, 820]];
 	const VIEWS = [['inicio', '/inicio'], ['flowtime', '/flowtime'], ['pomodoro', '/pomodoro'], ['configuracion', '/configuracion']];
 	// Mide la página: desborde horizontal, alto de la app, barra lateral y anillos.
-	const measure = (p) =>
+	const measure = (p: Page) =>
 		p.evaluate(() => {
 			const de = document.documentElement;
 			const cw = de.clientWidth;
@@ -540,9 +571,9 @@ if (process.env.DEMO) {
 				const r = e.getBoundingClientRect();
 				return r.right > cw + 0.5 || r.left < -0.5;
 			});
-			const app = document.querySelector('.app').getBoundingClientRect();
-			const aside = document.querySelector('aside').getBoundingClientRect();
-			const acc = document.querySelector('#account-btn').getBoundingClientRect();
+			const app = window.requireElement('.app').getBoundingClientRect();
+			const aside = window.requireElement('aside').getBoundingClientRect();
+			const acc = window.requireElement('#account-btn').getBoundingClientRect();
 			const dials = [...document.querySelectorAll('.dial, .pdial')].map((d) => d.getBoundingClientRect());
 			return {
 				overflowX: de.scrollWidth - cw,
@@ -554,7 +585,7 @@ if (process.env.DEMO) {
 				dials: dials.map((r) => [Math.round(r.width), Math.round(r.height)])
 			};
 		});
-	const checkSize = async (p, tag) => {
+	const checkSize = async (p: Page, tag: string) => {
 		const m = await measure(p);
 		ok(`${tag}: sin desborde horizontal`, m.overflowX <= 0 && !m.out.length, m.out.length ? m.out.join(', ') : `${m.overflowX}px`);
 		ok(`${tag}: la app ocupa el alto`, m.appH >= m.ih - 0.5 && Math.abs(m.asideH - m.ih) < 1 && m.accGap >= 0 && m.accGap < 24, `app ${m.appH}, barra ${m.asideH}, ventana ${m.ih}`);
@@ -563,9 +594,9 @@ if (process.env.DEMO) {
 	};
 
 	const ctx = await browser.createBrowserContext();
-	const p = patch(await ctx.newPage());
+	const p = await patch(await ctx.newPage());
 	await p.emulateTimezone('America/Lima');
-	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+
 	await p.setViewport({ width: 1366, height: 768, deviceScaleFactor: 1 });
 
 	// Página Entrar sin sesión, a cada tamaño: sin desbordes horizontales.
@@ -587,7 +618,7 @@ if (process.env.DEMO) {
 	);
 	ok('Tamaños: sesión iniciada', st === 200 || st === 201, String(st));
 
-	const pass = async (prefix, label) => {
+	const pass = async (prefix: string, label: string) => {
 		for (const [w, h] of SIZES) {
 			await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
 			for (const [name, path] of VIEWS) {
@@ -629,9 +660,9 @@ if (process.env.DEMO) {
 // ---------------- Tipografía, transiciones y continuidad de los relojes ----------------
 {
 	const ctx = await browser.createBrowserContext();
-	const p = patch(await ctx.newPage());
+	const p = await patch(await ctx.newPage());
 	await p.setViewport({ width: 1366, height: 768, deviceScaleFactor: 1 });
-	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+
 	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
 	await p.evaluate((em) => fetch('/api/auth/signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Tipo', email: em, password: 'secreto1', timezone: 'America/Lima' }) }), `tipo${Date.now()}@ejemplo.com`);
 	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
@@ -641,7 +672,10 @@ if (process.env.DEMO) {
 	});
 	ok('Tipografía: Geist cargada (document.fonts.check)', font.ok && font.family.includes('Geist'), font.family);
 	ok('Transiciones: el contenido tiene view-transition-name', (await p.$eval('.view', (e) => getComputedStyle(e).viewTransitionName)) === 'view');
-	const ind = () => p.$eval('.nav-ind', (e) => ({ i: e.style.getPropertyValue('--i'), tr: getComputedStyle(e).transitionProperty }));
+	const ind = () => p.$eval('.nav-ind', (e) => {
+		const style = getComputedStyle(e);
+		return { i: style.getPropertyValue('--i').trim(), tr: style.transitionProperty };
+	});
 	const i0 = await ind();
 	await click(p, 'button[aria-label="Iniciar Flowtime"]');
 	await p.waitForSelector('#h-flow');
@@ -656,13 +690,16 @@ if (process.env.DEMO) {
 	await p.waitForSelector('#h-flow');
 	await sleep(1100);
 	const after = await text(p, '.clock.work .time');
-	ok('Cambio de vista: el reloj sigue contando sin reiniciarse', after > before && !!(await p.$('.clock.work.on')), `${before} → ${after}`);
+	ok('Cambio de vista: el reloj sigue descontando sin reiniciarse', after < before && !!(await p.$('.clock.work.on')), `${before} → ${after}`);
 	// Con "reducir movimiento" la navegación no crea ninguna View Transition.
 	await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
 	await p.evaluate(() => {
 		window.__vt = 0;
 		const o = document.startViewTransition?.bind(document);
-		if (o) document.startViewTransition = (cb) => (window.__vt++, o(cb));
+		if (o) document.startViewTransition = (cb) => {
+			window.__vt++;
+			return o(cb);
+		};
 	});
 	await click(p, 'button.nav-item[title="Pomodoro"]');
 	await p.waitForSelector('#h-pomo');
@@ -677,8 +714,8 @@ if (process.env.DEMO) {
 // ---------------- Texto a tamaño base y notificaciones ----------------
 {
 	const ctx = await browser.createBrowserContext();
-	const p = patch(await ctx.newPage());
-	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+	const p = await patch(await ctx.newPage());
+
 	p.on('console', (m) => m.type() === 'error' && errors.push(`[console] ${m.text()}`));
 	await p.emulateTimezone('America/Lima');
 	// Notification API simulada (en headless no hay permisos reales). El permiso y la
@@ -688,7 +725,7 @@ if (process.env.DEMO) {
 		window.__notes = [];
 		window.__asked = 0;
 		class FakeNotification {
-			constructor(title, opts) {
+			constructor(title: string, opts?: NotificationOptions) {
 				window.__notes.push({ title, body: opts?.body, via: 'api' });
 			}
 			close() {}
@@ -701,7 +738,7 @@ if (process.env.DEMO) {
 				return 'granted';
 			}
 		}
-		window.Notification = FakeNotification;
+		Object.defineProperty(window, 'Notification', { configurable: true, value: FakeNotification });
 		if (window.ServiceWorkerRegistration) {
 			ServiceWorkerRegistration.prototype.showNotification = function (title, opts) {
 				window.__notes.push({ title, body: opts?.body, via: 'sw' });
@@ -728,26 +765,26 @@ if (process.env.DEMO) {
 	ok('Notificaciones: cuenta de prueba creada', st === 201 || st === 200, String(st));
 
 	// 1. El texto no crece con la ventana; el diseño sí.
-	const measure = async (w, h) => {
+	const measure = async (w: number, h: number) => {
 		await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
 		await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
 		await sleep(300);
 		const home = await p.evaluate(() => {
-			const fs = (sel) => getComputedStyle(document.querySelector(sel)).fontSize;
+			const fs = (sel: string) => getComputedStyle(window.requireElement(sel)).fontSize;
 			return {
 				body: fs('body'),
 				h1: fs('main h1'),
 				nav: fs('.nav-item'),
 				section: fs('.panel-head h2'),
-				side: document.querySelector('.quick').getBoundingClientRect().width,
-				tile: document.querySelector('.qcard > .tile').getBoundingClientRect().width
+				side: window.requireElement('.quick').getBoundingClientRect().width,
+				tile: window.requireElement('.qcard > .tile').getBoundingClientRect().width
 			};
 		});
 		await p.goto(BASE + '/flowtime', { waitUntil: 'networkidle0' });
 		await sleep(300);
 		const clock = await p.evaluate(() => {
-			const t = document.querySelector('.clock.work .time');
-			return { fs: parseFloat(getComputedStyle(t).fontSize), dial: document.querySelector('.clock.work .dial').getBoundingClientRect().width };
+			const t = window.requireElement('.clock.work .time');
+			return { fs: parseFloat(getComputedStyle(t).fontSize), dial: window.requireElement('.clock.work .dial').getBoundingClientRect().width };
 		});
 		return { ...home, clock };
 	};
@@ -780,18 +817,18 @@ if (process.env.DEMO) {
 	await p.setViewport({ width: 1920, height: 1080, deviceScaleFactor: 1 });
 	await p.goto(BASE + '/configuracion', { waitUntil: 'networkidle0' });
 	await p.waitForSelector('#n-h');
-	const getSettings = () => p.evaluate(() => fetch('/api/settings').then((r) => r.json()));
+	const getSettings = () => settingsFromApi(p);
 	const ui = () =>
 		p.evaluate(() => ({
-			title: document.querySelector('#n-h').textContent.trim(),
-			system: document.querySelector('#n-system').checked,
-			sound: document.querySelector('#n-sound').checked,
-			pomo: document.querySelector('#n-pomo').checked,
-			flow: document.querySelector('#n-flow').checked,
-			remind: document.querySelector('#n-remind').value,
-			vol: document.querySelector('#n-vol')?.value ?? null,
-			perm: document.querySelector('#perm-state').dataset.perm,
-			permText: document.querySelector('#perm-state').textContent.trim(),
+			title: window.requireElement('#n-h').textContent.trim(),
+			system: window.requireElement<HTMLInputElement>('#n-system').checked,
+			sound: window.requireElement<HTMLInputElement>('#n-sound').checked,
+			pomo: window.requireElement<HTMLInputElement>('#n-pomo').checked,
+			flow: window.requireElement<HTMLInputElement>('#n-flow').checked,
+			remind: window.requireElement<HTMLSelectElement>('#n-remind').value,
+			vol: document.querySelector<HTMLInputElement>('#n-vol')?.value ?? null,
+			perm: window.requireElement<HTMLElement>('#perm-state').dataset.perm,
+			permText: window.requireElement<HTMLElement>('#perm-state').textContent.trim(),
 			asked: window.__asked
 		}));
 	const d = await ui();
@@ -802,9 +839,9 @@ if (process.env.DEMO) {
 	);
 	ok('Notificaciones: no se pide permiso al cargar', d.asked === 0 && d.perm === 'default', `${d.asked} · ${d.permText}`);
 	await click(p, '#n-system');
-	await p.waitForFunction(() => document.querySelector('#perm-state').dataset.perm === 'granted');
+	await p.waitForFunction(() => window.requireElement<HTMLElement>('#perm-state').dataset.perm === 'granted');
 	// El volumen se cambia antes de apagar el sonido: con Sonido apagado no se muestra.
-	await p.$eval('#n-vol', (e) => {
+	await p.$eval('input#n-vol', (e) => {
 		e.value = '35';
 		e.dispatchEvent(new Event('input', { bubbles: true }));
 		e.dispatchEvent(new Event('change', { bubbles: true }));
@@ -829,7 +866,7 @@ if (process.env.DEMO) {
 	);
 	ok(
 		'Notificaciones: guardadas en la API',
-		sv.notify_system === true && sv.notify_sound === false && sv.notify_flow === false && sv.break_reminder_min === 50 && sv.sound_volume === 35 && sv.notify_pomo === true,
+		sv.notify_system && !sv.notify_sound && !sv.notify_flow && sv.break_reminder_min === 50 && sv.sound_volume === 35 && sv.notify_pomo,
 		JSON.stringify(sv)
 	);
 
@@ -841,15 +878,15 @@ if (process.env.DEMO) {
 	const stack = await p.$$eval('.toast .toast-msg', (els) => els.map((e) => e.textContent.trim()));
 	ok('Avisos: sin duplicados', stack.length === 3 && new Set(stack).size === 3, JSON.stringify(stack));
 	await p.select('#pref-lang', 'en');
-	await p.waitForFunction(() => document.querySelector('#n-h').textContent.trim() === 'Notifications');
+	await p.waitForFunction(() => window.requireElement('#n-h').textContent.trim() === 'Notifications');
 	const stack2 = await p.$$eval('.toast', (els) => els.length);
 	ok('Avisos: como mucho 3 a la vez', stack2 === 3, String(stack2));
 	const en = await p.evaluate(() => ({
-		title: document.querySelector('#n-h').textContent.trim(),
+		title: window.requireElement('#n-h').textContent.trim(),
 		rows: [...document.querySelectorAll('[aria-labelledby="n-h"] .row-l')].map((e) => e.textContent.trim()),
-		off: document.querySelector('#n-remind option[value="0"]').textContent.trim(),
-		m50: document.querySelector('#n-remind option[value="50"]').textContent.trim(),
-		perm: document.querySelector('#perm-state').textContent.trim(),
+		off: window.requireElement('#n-remind option[value="0"]').textContent.trim(),
+		m50: window.requireElement('#n-remind option[value="50"]').textContent.trim(),
+		perm: window.requireElement<HTMLElement>('#perm-state').textContent.trim(),
 		// Los avisos visibles también siguen el idioma.
 		toasts: [...document.querySelectorAll('.toast .toast-msg')].map((e) => e.textContent.trim())
 	}));
@@ -860,12 +897,12 @@ if (process.env.DEMO) {
 	);
 	ok('Idioma: sin texto en español en la sección ni en los avisos visibles', !SPANISH.test(en.rows.join(' ') + en.perm) && !/Desactivado|Probar|Sonido|Volumen|Avisos|Se abrir/.test(JSON.stringify(en)), JSON.stringify(en.rows) + ' ' + JSON.stringify(en.toasts));
 	await p.select('#pref-lang', 'es');
-	await p.waitForFunction(() => document.querySelector('#n-h').textContent.trim() === 'Notificaciones');
+	await p.waitForFunction(() => window.requireElement('#n-h').textContent.trim() === 'Notificaciones');
 	ok('Idioma: vuelta a español en Notificaciones', (await p.$eval('#n-remind option[value="0"]', (e) => e.textContent.trim())) === 'Desactivado');
 
 	// 4. Fin de fase de Pomodoro con duraciones cortas: el estado del reloj se prepara en
 	// localStorage (el mínimo configurable es 5 min) con 3 s de foco por delante.
-	const shortPomo = (ms) =>
+	const shortPomo = (ms: number) =>
 		p.evaluate((ms) => {
 			const t = Date.now();
 			localStorage.setItem(
@@ -882,12 +919,12 @@ if (process.env.DEMO) {
 	await p.waitForSelector('.toast.phase', { timeout: 8000 });
 	await sleep(300);
 	const ph = await p.evaluate(() => {
-		const t = document.querySelector('.toast.phase');
+		const t = window.requireElement('.toast.phase');
 		return {
-			msg: t.querySelector('.toast-msg').textContent.replace(/\s+/g, ' ').trim(),
-			live: t.closest('ol').getAttribute('aria-live'),
+			msg: window.requireElement('.toast-msg', t).textContent.replace(/\s+/g, ' ').trim(),
+			live: t.closest('ol')?.getAttribute('aria-live'),
 			actions: [...t.querySelectorAll('.toast-acts button')].map((b) => b.textContent.trim()),
-			phase: document.querySelector('.stage .phase').textContent.trim(),
+			phase: window.requireElement('.stage .phase').textContent.trim(),
 			notes: window.__notes.length
 		};
 	});
@@ -920,7 +957,7 @@ if (process.env.DEMO) {
 	await p.evaluate(() =>
 		fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notify_flow: true }) })
 	);
-	const shortFlow = (active, totals, sinceAgo) =>
+	const shortFlow = (active: 'work' | 'rest', totals: { work: number; rest: number }, sinceAgo: number) =>
 		p.evaluate(
 			(active, totals, sinceAgo) => {
 				const t = Date.now();
@@ -940,8 +977,8 @@ if (process.env.DEMO) {
 	await shortFlow('rest', { work: 3000000, rest: 30 * 60000 - 2000 }, 0);
 	await p.goto(BASE + '/flowtime', { waitUntil: 'networkidle0' });
 	await p.waitForSelector('.toast.phase', { timeout: 8000 });
-	const fr = await p.$eval('.toast.phase', (t) => ({ msg: t.querySelector('.toast-msg').textContent.replace(/\s+/g, ' ').trim(), act: t.querySelector('.toast-acts button')?.textContent.trim() }));
-	ok('Flowtime: aviso al cumplir el descanso sugerido del par', fr.msg.startsWith('Descanso del par cumplido: 30 min') && fr.act === 'Volver al trabajo', JSON.stringify(fr));
+	const fr = await p.$eval('.toast.phase', (t) => ({ msg: window.requireElement('.toast-msg', t).textContent.replace(/\s+/g, ' ').trim(), act: t.querySelector('.toast-acts button')?.textContent.trim() }));
+	ok('Flowtime: aviso al cumplir el descanso sugerido del par', fr.msg.startsWith('Descanso completado: 30 min') && fr.act === 'Volver al trabajo', JSON.stringify(fr));
 	await click(p, '.toast.phase .toast-acts button');
 	await sleep(300);
 	ok('Flowtime: la acción del aviso vuelve al trabajo', !!(await p.$('.clock.work.on')));
@@ -959,8 +996,8 @@ if (process.env.DEMO) {
 // window.__sounds a partir del evento flowtime:sound que emite la app al tocar un tono.
 {
 	const ctx = await browser.createBrowserContext();
-	const p = patch(await ctx.newPage());
-	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+	const p = await patch(await ctx.newPage());
+
 	p.on('console', (m) => m.type() === 'error' && errors.push(`[console] ${m.text()}`));
 	await p.emulateTimezone('America/Lima');
 	await p.evaluateOnNewDocument(() => {
@@ -968,8 +1005,8 @@ if (process.env.DEMO) {
 		window.__ctx = 0;
 		addEventListener('flowtime:sound', (e) => window.__sounds.push(e.detail));
 		const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {} });
-		const node = () => ({ connect: (n) => n, disconnect() {} });
-		window.AudioContext = class {
+		const node = () => ({ connect: <T>(n: T) => n, disconnect() {} });
+		class FakeAudioContext {
 			constructor() {
 				window.__ctx++;
 			}
@@ -987,7 +1024,8 @@ if (process.env.DEMO) {
 			createOscillator() {
 				return { ...node(), type: 'sine', frequency: param(), start() {}, stop() {} };
 			}
-		};
+		}
+		Object.defineProperty(window, 'AudioContext', { configurable: true, value: FakeAudioContext });
 	});
 	await p.setViewport({ width: 1440, height: 800, deviceScaleFactor: 1 });
 	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
@@ -1004,7 +1042,7 @@ if (process.env.DEMO) {
 	ok('Sonidos: cuenta de prueba creada', st === 201 || st === 200, String(st));
 
 	// 1. Barra lateral con scroll: cubre de 0 al alto de la ventana y Mi cuenta sigue abajo.
-	const sidebarAfterScroll = async (w, h) => {
+	const sidebarAfterScroll = async (w: number, h: number) => {
 		await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
 		await p.goto(BASE + '/configuracion', { waitUntil: 'networkidle0' });
 		await p.waitForSelector('#n-h');
@@ -1012,8 +1050,8 @@ if (process.env.DEMO) {
 		await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
 		await sleep(300);
 		return p.evaluate(() => {
-			const a = document.querySelector('aside').getBoundingClientRect();
-			const acc = document.querySelector('#account-btn');
+			const a = window.requireElement('aside').getBoundingClientRect();
+			const acc = window.requireElement('#account-btn');
 			const r = acc.getBoundingClientRect();
 			const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
 			// Elementos con scroll propio (además del documento): no debe haber ninguno.
@@ -1056,29 +1094,34 @@ if (process.env.DEMO) {
 	const soundsUi = () =>
 		p.evaluate(() => {
 			const box = document.querySelector('#n-sounds');
-			const q = (sel) => document.querySelector(sel);
+			const q = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel);
 			return {
 				shown: !!box && !!box.getClientRects().length,
 				selects: document.querySelectorAll('[aria-labelledby="n-h"] select').length,
-				tone: q('#n-tone')?.value ?? null,
+				tone: q<HTMLSelectElement>('#n-tone')?.value ?? null,
 				toneLabel: q('label[for="n-tone"]')?.textContent.trim() ?? null,
-				options: [...document.querySelectorAll('#n-tone option')].map((o) => [o.value, o.textContent.trim()]),
+				options: [...document.querySelectorAll<HTMLOptionElement>('#n-tone option')].map((o) => [o.value, o.textContent.trim()]),
 				repeat: [...document.querySelectorAll('#n-repeat button')].map((b) => b.getAttribute('aria-checked')),
 				repeatLabel: q('#n-repeat-l')?.textContent.trim() ?? null,
 				repeatNames: [...document.querySelectorAll('#n-repeat button')].map((b) => b.getAttribute('aria-label')),
-				vol: q('#n-vol')?.value ?? null,
+				vol: q<HTMLInputElement>('#n-vol')?.value ?? null,
 				volLabel: q('label[for="n-vol"]')?.textContent.trim() ?? null,
 				test: q('#n-test')?.textContent.trim() ?? null,
 				testTitle: q('#n-test')?.title ?? null,
 				// Controles de sonido que se pueden enfocar (con el sonido apagado no debe quedar ninguno).
-				focusable: [...document.querySelectorAll('#n-tone, #n-test, #n-repeat button, #n-vol')].filter((e) => e.getClientRects().length && !e.disabled).length
+				focusable: [...document.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>('#n-tone, #n-test, #n-repeat button, #n-vol')].filter((e) => e.getClientRects().length && !e.disabled).length
 			};
 		});
 	const TONE_IDS = 'bell,soft,digital,wood,glass,gong,bubble,harp,marimba,pulse,breeze,zen';
+	const notificationShot = async (options: { path: string }) => {
+		const section = await p.$('section[aria-labelledby="n-h"]');
+		assert.ok(section);
+		await section.screenshot(options);
+	};
 	const s0 = await soundsUi();
 	ok(
 		'Sonido: un único selector de tono (Campana por defecto) con Probar al lado',
-		s0.shown && s0.selects === 2 && s0.tone === 'bell' && s0.toneLabel.startsWith('Tono') && s0.test === 'Probar',
+		s0.shown && s0.selects === 2 && s0.tone === 'bell' && !!s0.toneLabel?.startsWith('Tono') && s0.test === 'Probar',
 		JSON.stringify({ selects: s0.selects, tone: s0.tone, label: s0.toneLabel, test: s0.test })
 	);
 	ok(
@@ -1088,7 +1131,7 @@ if (process.env.DEMO) {
 		JSON.stringify(s0.options)
 	);
 	ok('Repeticiones: 1 por defecto', s0.repeat.join() === 'true,false,false', JSON.stringify(s0.repeat));
-	const apiDefaults = await p.evaluate(() => fetch('/api/settings').then((r) => r.json()));
+	const apiDefaults = await settingsFromApi(p);
 	ok(
 		'Sonido: valores por defecto en la API (un solo campo de tono)',
 		apiDefaults.sound_tone === 'bell' && apiDefaults.sound_repeat === 1 && !('sound_focus_end' in apiDefaults),
@@ -1096,7 +1139,7 @@ if (process.env.DEMO) {
 	);
 	await p.$eval('section[aria-labelledby="n-h"]', (e) => e.scrollIntoView({ block: 'start' }));
 	await sleep(300);
-	await (await p.$('section[aria-labelledby="n-h"]')).screenshot({ path: `${OUT}/80-sonidos-1440.png` });
+	await notificationShot({ path: `${OUT}/80-sonidos-1440.png` });
 
 	// Cambios: tono (se escucha al elegirlo), repeticiones y Probar.
 	const lastSound = () => p.evaluate(() => window.__sounds.at(-1) ?? null);
@@ -1126,11 +1169,15 @@ if (process.env.DEMO) {
 	await p.waitForSelector('#n-sounds');
 	await sleep(300);
 	const s2 = await soundsUi();
-	const api2 = await p.evaluate(() => fetch('/api/settings').then((r) => r.json()));
+	const api2 = await settingsFromApi(p);
 	ok('Sonido: el tono y las repeticiones persisten tras recargar', s2.tone === 'harp' && s2.repeat.join() === 'false,true,false', `${s2.tone} · ${s2.repeat}`);
 	ok('Sonido: guardados en la API', api2.sound_tone === 'harp' && api2.sound_repeat === 2, JSON.stringify({ tone: api2.sound_tone, repeat: api2.sound_repeat }));
 	const bad = await p.evaluate(async () => {
-		const patch = (b) => fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(async (r) => [r.status, (await r.json()).code]);
+		const patch = async (b: Record<string, unknown>) => {
+			const r = await fetch('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+			const error: { code: string } = await r.json();
+			return [r.status, error.code] as const;
+		};
 		return { tone: await patch({ sound_tone: 'trompeta' }), repeat: await patch({ sound_repeat: 4 }) };
 	});
 	ok('Sonido: la API rechaza tonos y repeticiones no válidos', bad.tone.join() === '400,invalid_sound_tone' && bad.repeat.join() === '400,sound_repeat_range', JSON.stringify(bad));
@@ -1140,7 +1187,7 @@ if (process.env.DEMO) {
 	await sleep(400);
 	const s3 = await soundsUi();
 	ok('Sonido apagado: tono, repeticiones y volumen se ocultan', !s3.shown && s3.tone === null && s3.vol === null && s3.focusable === 0, JSON.stringify({ shown: s3.shown, focusable: s3.focusable }));
-	await (await p.$('section[aria-labelledby="n-h"]')).screenshot({ path: `${OUT}/80-sonidos-apagado-1440.png` });
+	await notificationShot({ path: `${OUT}/80-sonidos-apagado-1440.png` });
 	await click(p, '#n-sound');
 	await p.waitForSelector('#n-sounds');
 	const s3b = await soundsUi();
@@ -1148,10 +1195,10 @@ if (process.env.DEMO) {
 
 	// 4. Cadenas en inglés.
 	await p.select('#pref-lang', 'en');
-	await p.waitForFunction(() => document.querySelector('#n-h').textContent.trim() === 'Notifications');
+	await p.waitForFunction(() => window.requireElement('#n-h').textContent.trim() === 'Notifications');
 	const s4 = await soundsUi();
 	const allText = await p.$eval('#n-sounds', (box) =>
-		[box.textContent, ...[...box.querySelectorAll('[aria-label],[title]')].flatMap((e) => [e.getAttribute('aria-label') ?? '', e.title ?? ''])].join(' ')
+		[box.textContent, ...[...box.querySelectorAll<HTMLElement>('[aria-label],[title]')].flatMap((e) => [e.getAttribute('aria-label') ?? '', e.title ?? ''])].join(' ')
 	);
 	ok(
 		'Idioma: tono, repeticiones y volumen en inglés',
@@ -1170,14 +1217,14 @@ if (process.env.DEMO) {
 		allText.replace(/\s+/g, ' ').slice(0, 240)
 	);
 	await p.select('#pref-lang', 'es');
-	await p.waitForFunction(() => document.querySelector('#n-h').textContent.trim() === 'Notificaciones');
+	await p.waitForFunction(() => window.requireElement('#n-h').textContent.trim() === 'Notificaciones');
 	await p.select('#n-tone', 'digital');
 	await click(p, '#n-repeat button:nth-child(3)');
 	await sleep(600);
 
 	// 5. Eventos reales: suena el tono configurado con las repeticiones elegidas, y solo tras
 	// una interacción con la página.
-	const shortPomo = (ms) =>
+	const shortPomo = (ms: number) =>
 		p.evaluate((ms) => {
 			const t = Date.now();
 			localStorage.setItem(
@@ -1248,7 +1295,7 @@ if (process.env.DEMO) {
 
 // Espera a que terminen las animaciones finitas (entradas de anillos y barras); las infinitas
 // (punto "en curso", indicador de carga) no cuentan.
-const animationsDone = (p) =>
+const animationsDone = (p: Page) =>
 	p
 		.waitForFunction(
 			() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity),
@@ -1257,7 +1304,7 @@ const animationsDone = (p) =>
 		.catch(() => {});
 
 // Captura una página pública a 1440 y 390 px (capturas 90-…), con las animaciones terminadas.
-async function page_shot_sizes(p, url, name) {
+async function page_shot_sizes(p: Page, url: string, name: string) {
 	for (const [w, h] of [[1440, 900], [390, 844]]) {
 		await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
 		await p.goto(BASE + url, { waitUntil: 'networkidle0' });
@@ -1282,22 +1329,22 @@ async function page_shot_sizes(p, url, name) {
 
 // ---------------- Presentación, acceso y barra lateral (capturas 90-…) ----------------
 {
-	const fresh = async (w, h, lang) => {
+	const fresh = async (w: number, h: number, lang: string) => {
 		const ctx = await browser.createBrowserContext();
-		const p = patch(await ctx.newPage());
+		const p = await patch(await ctx.newPage());
 		await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
 		await p.emulateTimezone('America/Lima');
-		p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+
 		p.on('console', (m) => m.type() === 'error' && errors.push(`[console] ${m.text()}`));
 		if (lang) await p.evaluateOnNewDocument((l) => Object.defineProperty(navigator, 'language', { get: () => l }), lang);
 		return { ctx, p };
 	};
-	const path = (p) => {
+	const path = (p: Page) => {
 		const u = new URL(p.url());
 		return u.pathname + u.search;
 	};
 	// Recorre la página para que se vean las animaciones de entrada y vuelve arriba.
-	const fullShot = async (p, name) => {
+	const fullShot = async (p: Page, name: string) => {
 		const hgt = await p.evaluate(() => document.documentElement.scrollHeight);
 		for (let y = 0; y < hgt; y += 300) {
 			await p.evaluate((y) => scrollTo(0, y), y);
@@ -1312,9 +1359,9 @@ async function page_shot_sizes(p, url, name) {
 	// 1. Sin sesión: / es la presentación; las rutas de la app redirigen (en el servidor) a Entrar.
 	let { ctx, p } = await fresh(1440, 900, 'es-ES');
 	const first = await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
-	ok('Presentación: / responde 200 sin sesión', first.status() === 200 && !!(await p.$('.hero')) && !!(await p.$('.showcase')));
+	ok('Presentación: / responde 200 sin sesión', first?.status() === 200 && !!(await p.$('.hero')) && !!(await p.$('.showcase')));
 	const hero = await p.evaluate(() => ({
-		h1: document.querySelector('#hero-h').textContent.trim(),
+		h1: window.requireElement('#hero-h').textContent.trim(),
 		ctas: [...document.querySelectorAll('.pub-head .btn')].map((a) => [a.textContent.trim(), a.getAttribute('href')]),
 		features: [...document.querySelectorAll('.feature h2')].map((e) => e.textContent.trim()),
 		traits: document.querySelectorAll('.traits li').length,
@@ -1335,9 +1382,9 @@ async function page_shot_sizes(p, url, name) {
 		await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
 		const m = await p.evaluate(() => ({
 			ox: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-			hero: document.querySelector('.hero').getBoundingClientRect().width,
-			cols: getComputedStyle(document.querySelector('.hero')).gridTemplateColumns.split(' ').length,
-			fcols: getComputedStyle(document.querySelector('.features')).gridTemplateColumns.split(' ').length
+			hero: window.requireElement('.hero').getBoundingClientRect().width,
+			cols: getComputedStyle(window.requireElement('.hero')).gridTemplateColumns.split(' ').length,
+			fcols: getComputedStyle(window.requireElement('.features')).gridTemplateColumns.split(' ').length
 		}));
 		const want = w >= 1440 ? m.cols === 2 && m.fcols === 2 && m.hero > w * 0.8 : m.cols === 1 && m.fcols === 1;
 		ok(`Presentación ${w}×${h}: ${w >= 1440 ? 'usa el ancho (dos columnas)' : 'una sola columna'} y sin desborde`, m.ox <= 0 && want, JSON.stringify(m));
@@ -1350,16 +1397,16 @@ async function page_shot_sizes(p, url, name) {
 	await p.evaluate(() => document.querySelectorAll('.rv').forEach((e) => e.classList.add('shown')));
 	await animationsDone(p);
 	const rowsAl = await p.evaluate(() => {
-		const f = [...document.querySelectorAll('.feature')].map((e) => ({ card: e.getBoundingClientRect(), h2: e.querySelector('h2').getBoundingClientRect() }));
+		const f = [...document.querySelectorAll('.feature')].map((e) => ({ card: e.getBoundingClientRect(), h2: window.requireElement('h2', e).getBoundingClientRect() }));
 		return [[f[0], f[1]], [f[2], f[3]]].map(([a, b]) => ({ dTop: Math.abs(a.h2.top - b.h2.top), dHeight: Math.abs(a.card.height - b.card.height) }));
 	});
 	ok('Presentación 1440: títulos de cada fila de secciones a la misma altura (±2 px) y tarjetas iguales', rowsAl.every((r) => r.dTop <= 2 && r.dHeight <= 2), JSON.stringify(rowsAl));
-	const authAl = async (url) => {
+	const authAl = async (url: string) => {
 		await p.goto(BASE + url, { waitUntil: 'networkidle0' });
 		await animationsDone(p);
 		return p.evaluate(() => {
-			const mid = (sel) => {
-				const r = document.querySelector(sel).getBoundingClientRect();
+			const mid = (sel: string) => {
+				const r = window.requireElement(sel).getBoundingClientRect();
 				return r.top + r.height / 2;
 			};
 			return Math.round(Math.abs(mid('.auth-card') - mid('.auth-frame')));
@@ -1370,7 +1417,7 @@ async function page_shot_sizes(p, url, name) {
 		ok(`${url} 1440: formulario y vista con el mismo centro vertical (≤ 24 px)`, d <= 24, `${d}px`);
 	}
 	const r1 = await p.goto(BASE + '/flowtime', { waitUntil: 'networkidle0' });
-	ok('Sin sesión: /flowtime redirige a /entrar?next=/flowtime', path(p) === '/entrar?next=/flowtime' && r1.request().redirectChain()[0]?.response()?.status() === 302, path(p));
+	ok('Sin sesión: /flowtime redirige a /entrar?next=/flowtime', path(p) === '/entrar?next=/flowtime' && r1?.request().redirectChain()[0]?.response()?.status() === 302, path(p));
 	for (const r of ['/inicio', '/pomodoro', '/configuracion']) {
 		await p.goto(BASE + r, { waitUntil: 'networkidle0' });
 		ok(`Sin sesión: ${r} redirige a Entrar`, path(p) === `/entrar?next=${r}`, path(p));
@@ -1398,15 +1445,15 @@ async function page_shot_sizes(p, url, name) {
 
 	// 3. Entrar: etiquetas reales, autocomplete, validación y capturas.
 	const form = await p.evaluate(() => ({
-		labels: [...document.querySelectorAll('#auth-form label')].map((l) => [l.htmlFor, l.textContent.trim()]),
-		auto: [...document.querySelectorAll('#auth-form input')].map((i) => i.autocomplete)
+		labels: [...document.querySelectorAll<HTMLLabelElement>('#auth-form label')].map((l) => [l.htmlFor, l.textContent.trim()]),
+		auto: [...document.querySelectorAll<HTMLInputElement>('#auth-form input')].map((i) => i.autocomplete)
 	}));
 	ok('Entrar: labels reales y autocomplete email / current-password', JSON.stringify(form) === JSON.stringify({ labels: [['f-email', 'Correo'], ['f-pass', 'Contraseña']], auto: ['email', 'current-password'] }), JSON.stringify(form));
 	await page_shot_sizes(p, '/entrar', 'entrar');
 	await p.goto(BASE + '/entrar', { waitUntil: 'networkidle0' });
 	await p.type('#f-email', 'nora@ejemplo');
 	await p.keyboard.press('Enter');
-	ok('Entrar: validación del correo en el cliente', (await text(p, '.err')) === 'Escribe un correo válido' && (await p.$eval('#f-email', (e) => e.getAttribute('aria-invalid'))) === 'true');
+	ok('Entrar: validación del correo en el cliente', (await text(p, '.err')) === 'Escribe un correo válido' && (await p.$eval('input#f-email', (e) => e.getAttribute('aria-invalid'))) === 'true');
 	await clearType(p, '#f-email', 'nora@ejemplo.com');
 	await p.keyboard.press('Enter');
 	ok('Entrar: falta la contraseña', (await text(p, '.err')) === 'Escribe tu contraseña');
@@ -1416,17 +1463,17 @@ async function page_shot_sizes(p, url, name) {
 	({ ctx, p } = await fresh(1440, 900, 'es-ES'));
 	await p.goto(BASE + '/registro', { waitUntil: 'networkidle0' });
 	const reg = await p.evaluate(() => ({
-		labels: [...document.querySelectorAll('#auth-form label')].map((l) => l.textContent.trim()),
-		auto: [...document.querySelectorAll('#auth-form input')].map((i) => i.autocomplete),
+		labels: [...document.querySelectorAll<HTMLLabelElement>('#auth-form label')].map((l) => l.textContent.trim()),
+		auto: [...document.querySelectorAll<HTMLInputElement>('#auth-form input')].map((i) => i.autocomplete),
 		hint: document.querySelector('#pw-hint')?.textContent.trim(),
-		desc: document.querySelector('#f-pass').getAttribute('aria-describedby')
+		desc: window.requireElement<HTMLInputElement>('#f-pass').getAttribute('aria-describedby')
 	}));
 	ok('Crear cuenta: nombre, correo y contraseña con autocomplete y requisito visible', reg.labels.join() === 'Nombre,Correo,Contraseña' && reg.auto.join() === 'name,email,new-password' && reg.hint === 'Mínimo 6 caracteres' && reg.desc === 'pw-hint', JSON.stringify(reg));
 	await p.type('#f-pass', 'abc');
 	await click(p, '#pw-toggle');
-	ok('Crear cuenta: mostrar contraseña', (await p.$eval('#f-pass', (e) => e.type)) === 'text' && (await p.$eval('#pw-toggle', (e) => e.getAttribute('aria-label'))) === 'Ocultar contraseña');
+	ok('Crear cuenta: mostrar contraseña', (await p.$eval('input#f-pass', (e) => e.type)) === 'text' && (await p.$eval('#pw-toggle', (e) => e.getAttribute('aria-label'))) === 'Ocultar contraseña');
 	await click(p, '#pw-toggle');
-	ok('Crear cuenta: ocultar contraseña', (await p.$eval('#f-pass', (e) => e.type)) === 'password');
+	ok('Crear cuenta: ocultar contraseña', (await p.$eval('input#f-pass', (e) => e.type)) === 'password');
 	await p.type('#f-name', 'Ana');
 	await p.type('#f-email', 'nora@ejemplo.com');
 	await p.keyboard.press('Enter');
@@ -1434,7 +1481,7 @@ async function page_shot_sizes(p, url, name) {
 	await p.type('#f-pass', 'defgh');
 	await p.keyboard.press('Enter');
 	await p.waitForFunction(() => document.querySelector('.err')?.textContent.includes('Ya hay'), { timeout: 5000 }).catch(() => {});
-	ok('Crear cuenta: correo ya registrado (email_taken) traducido', (await text(p, '.err')) === 'Ya hay una cuenta con ese correo. Prueba a entrar' && (await p.$eval('#f-email', (e) => e.getAttribute('aria-invalid'))) === 'true');
+	ok('Crear cuenta: correo ya registrado (email_taken) traducido', (await text(p, '.err')) === 'Ya hay una cuenta con ese correo. Prueba a entrar' && (await p.$eval('input#f-email', (e) => e.getAttribute('aria-invalid'))) === 'true');
 	dropError((e) => e.includes('409'));
 	await page_shot_sizes(p, '/registro', 'registro');
 	// Registro en inglés: el idioma elegido pasa a los ajustes de la cuenta.
@@ -1445,7 +1492,7 @@ async function page_shot_sizes(p, url, name) {
 	await p.type('#f-pass', 'secreto1');
 	await click(p, '#auth-form button[type=submit]');
 	await p.waitForSelector('#h-pomo');
-	const st = await p.evaluate(() => fetch('/api/settings').then((r) => r.json()));
+	const st = await settingsFromApi(p);
 	ok('Crear cuenta: respeta next y guarda el idioma elegido (en) en los ajustes', path(p) === '/pomodoro' && st.lang === 'en' && (await p.$eval('html', (e) => e.lang)) === 'en', `${path(p)} · ${st.lang}`);
 	await ctx.close();
 
@@ -1456,10 +1503,10 @@ async function page_shot_sizes(p, url, name) {
 	await p.type('#f-email', 'nora@ejemplo.com');
 	await p.type('#f-pass', 'flowtime');
 	await click(p, '#auth-form button[type=submit]');
-	ok('Entrar: estado de carga en el botón', await p.evaluate(() => document.querySelector('#auth-form button[type=submit]')?.disabled ?? true));
+	ok('Entrar: estado de carga en el botón', await p.evaluate(() => document.querySelector<HTMLButtonElement>('#auth-form button[type=submit]')?.disabled ?? true));
 	await p.waitForSelector('#h-pomo', { timeout: 8000 }).catch(() => {});
 	ok('Entrar con la demo respeta next (/pomodoro)', path(p) === '/pomodoro', path(p));
-	const demoStart = await p.evaluate(() => fetch('/api/settings').then((r) => r.json()).then((s) => ({ home: '/inicio', flow: '/flowtime', pomo: '/pomodoro' })[s.start_view]));
+	const demoStart = ({ home: '/inicio', flow: '/flowtime', pomo: '/pomodoro' })[(await settingsFromApi(p)).start_view];
 	await p.goto(BASE + '/entrar', { waitUntil: 'networkidle0' });
 	ok('Con sesión: /entrar redirige a la app', path(p) === demoStart, path(p));
 	await p.goto(BASE + '/registro', { waitUntil: 'networkidle0' });
@@ -1471,10 +1518,10 @@ async function page_shot_sizes(p, url, name) {
 
 	// Barra lateral: Configuración justo encima de Mi cuenta (orden en el DOM y posición).
 	const side = await p.evaluate(() => {
-		const items = [...document.querySelectorAll('aside button')];
-		const set = document.querySelector('button.nav-item[title="Configuración"]');
-		const acc = document.querySelector('#account-btn');
-		const pomo = document.querySelector('button.nav-item[title="Pomodoro"]');
+		const items = [...document.querySelectorAll<HTMLElement>('aside button')];
+		const set = window.requireElement('button.nav-item[title="Configuración"]');
+		const acc = window.requireElement('#account-btn');
+		const pomo = window.requireElement('button.nav-item[title="Pomodoro"]');
 		const rs = set.getBoundingClientRect();
 		const ra = acc.getBoundingClientRect();
 		const rp = pomo.getBoundingClientRect();
@@ -1496,8 +1543,8 @@ async function page_shot_sizes(p, url, name) {
 	// Indicador: se desliza dentro del grupo de arriba y se funde al cambiar de grupo.
 	const ind = () =>
 		p.evaluate(() => {
-			const [top, end] = document.querySelectorAll('.nav-ind');
-			const op = (e) => getComputedStyle(e).opacity;
+			const [top, end] = document.querySelectorAll<HTMLElement>('.nav-ind');
+			const op = (e: Element) => getComputedStyle(e).opacity;
 			return { topOff: top.classList.contains('off'), endOff: end.classList.contains('off'), i: top.style.getPropertyValue('--i'), fade: top.classList.contains('fade'), topOp: op(top), endOp: op(end) };
 		});
 	await click(p, 'button.nav-item[title="Configuración"]');
@@ -1521,9 +1568,9 @@ async function page_shot_sizes(p, url, name) {
 	await p.setViewport({ width: 400, height: 820, deviceScaleFactor: 1 });
 	await sleep(300);
 	const mob = await p.evaluate(() => {
-		const rs = document.querySelector('button.nav-item[title="Configuración"]').getBoundingClientRect();
-		const ra = document.querySelector('#account-btn').getBoundingClientRect();
-		return { gap: Math.round(ra.top - rs.bottom), w: document.querySelector('aside').getBoundingClientRect().width };
+		const rs = window.requireElement('button.nav-item[title="Configuración"]').getBoundingClientRect();
+		const ra = window.requireElement('#account-btn').getBoundingClientRect();
+		return { gap: Math.round(ra.top - rs.bottom), w: window.requireElement('aside').getBoundingClientRect().width };
 	});
 	ok('400 px: Configuración sigue encima de Mi cuenta en la barra compacta', mob.w < 60 && mob.gap >= 0 && mob.gap < 24, JSON.stringify(mob));
 	await shot(p, '90-menu-cuenta-400');
@@ -1543,7 +1590,7 @@ async function page_shot_sizes(p, url, name) {
 	for (const bad of ['https://evil.example/x', '//evil.example', '/\\evil.example', '/entrar']) {
 		await p.goto(`${BASE}/entrar?next=${encodeURIComponent(bad)}`, { waitUntil: 'networkidle0' });
 		await p.waitForSelector('#f-pass');
-		if (!(await p.$eval('#f-email', (e) => e.value))) await p.type('#f-email', 'nora@ejemplo.com');
+		if (!(await p.$eval('input#f-email', (e) => e.value))) await p.type('#f-email', 'nora@ejemplo.com');
 		await p.type('#f-pass', 'flowtime');
 		await click(p, '#auth-form button[type=submit]');
 		await p.waitForFunction(() => location.pathname !== '/entrar', { timeout: 8000 }).catch(() => {});
@@ -1557,14 +1604,14 @@ async function page_shot_sizes(p, url, name) {
 // ---------------- Estado local por cuenta: nada pasa de una cuenta a otra ----------------
 {
 	const ctx = await browser.createBrowserContext();
-	const p = patch(await ctx.newPage());
+	const p = await patch(await ctx.newPage());
 	await p.setViewport({ width: 1100, height: 760, deviceScaleFactor: 1 });
 	await p.emulateTimezone('America/Lima');
-	p.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+
 	const local = () =>
 		p.evaluate(() => Object.fromEntries(['flowtime.timers', 'flowtime.pending', 'flowtime.alerts', 'flowtime.owner', 'flowtime.start'].map((k) => [k, localStorage.getItem(k)])));
-	const total = () => p.evaluate(() => fetch('/api/sessions?limit=50').then((r) => r.json()).then((j) => j.total));
-	const signup = async (name, mail) => {
+	const total = () => p.evaluate(() => fetch('/api/sessions?limit=50').then((r): Promise<{ total: number }> => r.json()).then((j) => j.total));
+	const signup = async (name: string, mail: string) => {
 		await p.goto(BASE + '/registro', { waitUntil: 'networkidle0' });
 		await p.type('#f-name', name);
 		await p.type('#f-email', mail);
@@ -1584,7 +1631,7 @@ async function page_shot_sizes(p, url, name) {
 
 	// A: una sesión terminada (sincronizada), otra pendiente de enviar y un Flowtime en marcha.
 	await signup('Ana Uno', mailA);
-	const idA = await p.evaluate(() => fetch('/api/me').then((r) => r.json()).then((u) => u.id));
+	const idA = await p.evaluate(() => fetch('/api/me').then((r): Promise<{ id: number }> => r.json()).then((u) => u.id));
 	await click(p, 'button[aria-label="Iniciar Flowtime"]');
 	await p.waitForSelector('#h-flow');
 	await sleep(1500);
@@ -1603,7 +1650,8 @@ async function page_shot_sizes(p, url, name) {
 	await p.waitForSelector('#h-flow');
 	await sleep(1500);
 	const beforeA = await local();
-	ok('Cuentas: el estado local de A queda asociado a su id', beforeA['flowtime.owner'] === String(idA) && JSON.parse(beforeA['flowtime.timers']).flow.active === 'work', JSON.stringify(beforeA));
+	const stored: { flow?: { active: string | null } } = JSON.parse(beforeA['flowtime.timers'] ?? '{}');
+	ok('Cuentas: el estado local de A queda asociado a su id', beforeA['flowtime.owner'] === String(idA) && stored.flow?.active === 'work', JSON.stringify(beforeA));
 	const totalBefore = await total();
 	await logout();
 	const afterLogout = await local();
@@ -1616,13 +1664,13 @@ async function page_shot_sizes(p, url, name) {
 		quick: document.querySelectorAll('.qcard.on').length,
 		empty: !!document.querySelector('.empty'),
 		rows: document.querySelectorAll('.ritem').length,
-		summary: document.querySelector('.summary strong').textContent.trim()
+		summary: window.requireElement('.summary strong').textContent.trim()
 	}));
 	ok('Cuentas: B entra sin relojes en curso ni historial de A', b.live === 0 && b.quick === 0 && b.empty && b.rows === 0 && b.summary === '0 min', JSON.stringify(b));
 	await click(p, 'button.nav-item[title="Flowtime"]');
 	await p.waitForSelector('#h-flow');
 	await sleep(400);
-	ok('Cuentas: los relojes de B están a cero', (await text(p, '.clock.work .time')) === '00:00:00' && !(await p.$('.clock.on')));
+	ok('Cuentas: B conserva la duración inicial', (await text(p, '.clock.work .time')) === '01:30:00' && !(await p.$('.clock.on')));
 	ok('Cuentas: B no tiene sesiones en la API', (await total()) === 0);
 	// Estado de A que quedara en el navegador (p. ej. sesión caducada sin cerrar): se ignora.
 	await p.evaluate((idA) => {
@@ -1633,8 +1681,8 @@ async function page_shot_sizes(p, url, name) {
 	}, idA);
 	await p.reload({ waitUntil: 'networkidle0' });
 	await sleep(600);
-	const stale = await p.evaluate(() => ({ on: !!document.querySelector('.clock.on'), time: document.querySelector('.clock.work .time').textContent.trim(), owner: localStorage.getItem('flowtime.owner'), pending: localStorage.getItem('flowtime.pending') }));
-	ok('Cuentas: al entrar B se descarta el estado local que era de A', !stale.on && stale.time === '00:00:00' && stale.pending === null && stale.owner !== String(idA), JSON.stringify(stale));
+	const stale = await p.evaluate(() => ({ on: !!document.querySelector('.clock.on'), time: window.requireElement('.clock.work .time').textContent.trim(), owner: localStorage.getItem('flowtime.owner'), pending: localStorage.getItem('flowtime.pending') }));
+	ok('Cuentas: al entrar B se descarta el estado local que era de A', !stale.on && stale.time === '01:30:00' && stale.pending === null && stale.owner !== String(idA), JSON.stringify(stale));
 	ok('Cuentas: lo pendiente de A no se sube a B', (await total()) === 0);
 	await logout();
 

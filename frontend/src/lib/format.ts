@@ -18,9 +18,9 @@ export function durMin(m: number): string {
 /** Milisegundos a duración legible; menos de un minuto es "<1 min". */
 export const durMs = (ms: number) => (ms > 0 && ms < MIN ? '<1 min' : durMin(Math.round(ms / MIN)));
 
-/** Reloj que cuenta hacia arriba: 01:02:03 (o 01:02 sin segundos). */
+/** Cuenta regresiva de Flowtime. Solo muestra cero al agotarse la fase. */
 export function hms(ms: number, secs = true): string {
-	const s = Math.floor(ms / 1000);
+	const s = secs ? Math.ceil(ms / 1000) : Math.ceil(ms / MIN) * 60;
 	const p = [Math.floor(s / 3600), Math.floor(s / 60) % 60];
 	if (secs) p.push(s % 60);
 	return p.map(pad).join(':');

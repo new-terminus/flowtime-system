@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import TimerFace from '#lib/components/TimerFace.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { app } from '#lib/state/app.svelte.ts';
 	import { flow, type Phase } from '#lib/state/timers.svelte.ts';
@@ -28,12 +29,14 @@
 	});
 
 	function clock(p: Phase) {
-		const ms = flow.elapsed(p);
-		const goal = (app.selected?.[p === 'work' ? 'work_min' : 'rest_min'] ?? 1) * MIN;
-		return { ms, goal, over: ms >= goal, offset: 100 * (1 - Math.min(1, ms / goal)) };
+		const goal = flow.viewingOther ? app.selected[p === 'work' ? 'work_min' : 'rest_min'] * MIN : flow.limits[p];
+		const ms = flow.viewingOther ? Math.max(0, goal - (flow.parked[app.selected.id]?.[p] ?? 0)) : flow.left(p);
+		return { ms, goal, over: ms === 0, offset: 100 * (1 - ms / goal) };
 	}
 
 	function playLabel(p: Phase) {
+		if (flow.viewingOther) return t.otherPair;
+		if (!flow.left(p)) return `${t.again} · ${PH[p]}`;
 		return (flow.active === p ? t.pause : flow.totals[p] ? t.resume : t.startPhase)(PH[p]);
 	}
 
@@ -96,28 +99,22 @@
 			{#each phases as ph (ph.p)}
 				{const c = $derived(clock(ph.p))}
 				{const lbl = $derived(playLabel(ph.p))}
-				<section class={['clock', ph.p, flow.active === ph.p && 'on', c.over && 'over']} aria-labelledby="{ph.p}-h">
+				<section class={['clock', ph.p, !flow.viewingOther && flow.active === ph.p && 'on', c.over && 'over']} aria-labelledby="{ph.p}-h">
 					<div class="clock-head">
 						<h2 class="phase" id="{ph.p}-h"><Icon name={ph.icon} />{ph.title}</h2>
-						<span class="guide">{durMin(app.selected?.[ph.p === 'work' ? 'work_min' : 'rest_min'] ?? 0)}</span>
+						<span class="guide">{durMin(c.goal / MIN)}</span>
 					</div>
-					<div class="dial">
-						<svg aria-hidden="true">
-							<circle class="track" cx="50%" cy="50%" />
-							<circle class="arc" cx="50%" cy="50%" pathLength="100" stroke-dasharray="100" style:stroke-dashoffset={c.offset} />
-						</svg>
-						<p class="time" role="timer">{hms(c.ms, app.settings.show_seconds)}</p>
-					</div>
+					<TimerFace ms={c.ms} offset={c.offset} />
 					<div class="actions">
-						<button type="button" class="ib round" aria-label={t.resetPhase(PH[ph.p])} title={t.resetPhase(PH[ph.p])} onclick={() => flow.reset(ph.p)}>
+						<button type="button" class="ib round" disabled={flow.viewingOther} aria-label={t.resetPhase(PH[ph.p])} title={t.resetPhase(PH[ph.p])} onclick={() => flow.reset(ph.p)}>
 							<Icon name="reset" />
 						</button>
 						{#if ph.p === 'work'}
-							<button type="button" class="play" aria-label={lbl} title={lbl} bind:this={workPlay} onclick={() => flow.toggle('work')}>
+							<button type="button" class="play" disabled={flow.viewingOther} aria-label={lbl} title={lbl} bind:this={workPlay} onclick={() => flow.toggle('work')}>
 								<Icon name="play" class="p-play" /><Icon name="pause" class="p-pause" />
 							</button>
 						{:else}
-							<button type="button" class="play" aria-label={lbl} title={lbl} onclick={() => flow.toggle('rest')}>
+							<button type="button" class="play" disabled={flow.viewingOther} aria-label={lbl} title={lbl} onclick={() => flow.toggle('rest')}>
 								<Icon name="play" class="p-play" /><Icon name="pause" class="p-pause" />
 							</button>
 						{/if}
@@ -135,7 +132,7 @@
 				</div>
 				<ul class="list">
 					{#each app.pairs as pr (pr.id)}
-						<li class="pair">
+						<li class={['pair', flow.active && flow.pairId === pr.id && 'running']}>
 							<button
 								type="button"
 								class="pick"
@@ -146,7 +143,15 @@
 								<span><Icon name="work" />{durMin(pr.work_min)}</span>
 								<span><Icon name="rest" />{durMin(pr.rest_min)}</span>
 							</button>
-							{#if app.pairs.length > 1}
+							{#if flow.active && flow.pairId === pr.id}
+								<div class="running-pair">
+									<small>{flow.active === 'work' ? t.work : t.rest}</small>
+									<span role="timer">{hms(flow.left(flow.active), app.settings.show_seconds)}</span>
+									<button type="button" class="ib" aria-label={t.pause(PH[flow.active])} title={t.pauseBtn} onclick={() => flow.pauseRunning()}>
+										<Icon name="pause" />
+									</button>
+								</div>
+							{:else if app.pairs.length > 1}
 								<button
 									type="button"
 									class="ib del"

@@ -8,6 +8,7 @@ import (
 )
 
 type settingsJSON struct {
+	ClockStyle       string `json:"clock_style"`
 	Lang             string `json:"lang"`
 	StartView        string `json:"start_view"`
 	WeekStart        string `json:"week_start"`
@@ -30,6 +31,7 @@ type settingsJSON struct {
 
 func toSettings(s store.Setting) settingsJSON {
 	return settingsJSON{
+		ClockStyle: s.ClockStyle,
 		Lang: s.Lang, StartView: s.StartView, WeekStart: s.WeekStart, H12: s.H12,
 		ShowSeconds: s.ShowSeconds, ChainPhases: s.ChainPhases, Timezone: s.Timezone,
 		PomoWorkMin: s.PomoWorkMin, PomoRestMin: s.PomoRestMin, PomoCycles: s.PomoCycles,
@@ -67,6 +69,7 @@ func oneOf[T comparable](v T, opts ...T) bool {
 
 // settingsPatch es el cuerpo de PATCH /settings: todos los campos son opcionales.
 type settingsPatch struct {
+	ClockStyle       *string `json:"clock_style"`
 	Lang             *string `json:"lang"`
 	StartView        *string `json:"start_view"`
 	WeekStart        *string `json:"week_start"`
@@ -98,7 +101,7 @@ var tones = []string{"bell", "soft", "digital", "wood", "glass", "gong", "bubble
 func applySettings(cur store.Setting, in settingsPatch) (store.UpdateSettingsParams, *fieldErr) {
 	p := store.UpdateSettingsParams{
 		UserID: cur.UserID, Lang: cur.Lang, StartView: cur.StartView, WeekStart: cur.WeekStart, H12: cur.H12,
-		ShowSeconds: cur.ShowSeconds, ChainPhases: cur.ChainPhases, Timezone: cur.Timezone,
+		ClockStyle: cur.ClockStyle, ShowSeconds: cur.ShowSeconds, ChainPhases: cur.ChainPhases, Timezone: cur.Timezone,
 		PomoWorkMin: cur.PomoWorkMin, PomoRestMin: cur.PomoRestMin, PomoCycles: cur.PomoCycles,
 		NotifySystem: cur.NotifySystem, NotifySound: cur.NotifySound, SoundVolume: cur.SoundVolume,
 		NotifyPomo: cur.NotifyPomo, NotifyFlow: cur.NotifyFlow, BreakReminderMin: cur.BreakReminderMin,
@@ -112,6 +115,7 @@ func applySettings(cur store.Setting, in settingsPatch) (store.UpdateSettingsPar
 		msg  string
 	}{
 		{in.Lang, &p.Lang, []string{"es", "en"}, "invalid_lang", "Idioma no válido"},
+		{in.ClockStyle, &p.ClockStyle, []string{"circular", "digital", "analog", "flip"}, "invalid_clock_style", "Estilo de reloj no válido"},
 		{in.StartView, &p.StartView, []string{"home", "flow", "pomo"}, "invalid_start_view", "Pantalla al abrir no válida"},
 		{in.WeekStart, &p.WeekStart, []string{"mon", "sun"}, "invalid_week_start", "Inicio de semana no válido"},
 		{in.SoundTone, &p.SoundTone, tones, "invalid_sound_tone", "Tono de aviso no válido"},
