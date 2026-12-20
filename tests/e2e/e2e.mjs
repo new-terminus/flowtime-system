@@ -130,8 +130,8 @@ await click(page, '.pair:last-child .del');
 await page.waitForFunction(() => document.querySelectorAll('.pair').length === 3);
 ok('Flowtime: par borrado y se selecciona el anterior', (await text(page, '.clock.work .guide')) === '25 min');
 await click(page, 'button[aria-label="Terminar y guardar sesión"]');
-const t1 = await toast(page, 'Guardado');
-ok('Flowtime: sesión guardada', t1.startsWith('Guardado:'), t1);
+const t1 = await toast(page, 'Sesión guardada');
+ok('Flowtime: sesión guardada', t1.startsWith('Sesión guardada:'), t1);
 
 // Pomodoro: ajustar ciclos a 1, completar con "Terminar Pomodoro" y luego detener otro
 await click(page, 'button.nav-item[title="Pomodoro"]');
@@ -151,8 +151,8 @@ await sleep(2600);
 await click(page, 'button[aria-label="Empezar de nuevo"]');
 await sleep(2200);
 await click(page, 'button[aria-label="Terminar y guardar sesión"]');
-const t3 = await toast(page, 'Guardado');
-ok('Pomodoro: detenido y guardado', t3.startsWith('Guardado:'), t3);
+const t3 = await toast(page, 'Sesión guardada');
+ok('Pomodoro: detenido y guardado', t3.startsWith('Sesión guardada:'), t3);
 
 // Inicio: historial y gráfico
 await click(page, 'button.nav-item[title="Inicio"]');
@@ -233,14 +233,14 @@ await click(page, 'button[aria-label="Pares de trabajo y descanso"]');
 await sleep(200);
 await shot(page, '14-flowtime-pares-400');
 await click(page, 'button[aria-label="Terminar y guardar sesión"]');
-ok('400 px: Flowtime guardado', (await toast(page, 'Guardado')).startsWith('Guardado:'));
+ok('400 px: Flowtime guardado', (await toast(page, 'Sesión guardada')).startsWith('Sesión guardada:'));
 await click(page, 'button.nav-item[title="Pomodoro"]');
 await page.waitForSelector('#h-pomo');
 await click(page, 'button[aria-label="Comenzar"]');
 await sleep(1500);
 await shot(page, '15-pomodoro-400');
 await click(page, 'button[aria-label="Terminar y guardar sesión"]');
-ok('400 px: Pomodoro detenido y guardado', (await toast(page, 'Guardado')).startsWith('Guardado:'));
+ok('400 px: Pomodoro detenido y guardado', (await toast(page, 'Sesión guardada')).startsWith('Sesión guardada:'));
 await click(page, 'button.nav-item[title="Inicio"]');
 await sleep(600);
 ok('400 px: "Ver todo" con 5 sesiones', (await text(page, '.more')) === 'Ver todo (5)');
@@ -379,7 +379,7 @@ async function i18nPass(width, height, tag) {
 	await page.type('input[placeholder="New"]', 'nueva123');
 	await click(page, '#pw-form button[type=submit]');
 	await page.waitForFunction(() => document.querySelector('.err')?.textContent.includes('not correct'), { timeout: 4000 }).catch(() => {});
-	ok(`${tag}: error de la API traducido por código`, (await text(page, '.err')) === 'The current password is not correct');
+	ok(`${tag}: error de la API traducido por código`, (await text(page, '.err')) === 'Your current password is not correct');
 	await checkEnglish(page, `Settings (${tag})`);
 	await shot(page, `30-en-settings-${width}`);
 	await click(page, '#pw-form .btn.ghost');
@@ -405,7 +405,7 @@ async function i18nPass(width, height, tag) {
 	await shot(page, `32-en-flowtime-${width}`);
 	await click(page, 'button[aria-label="Cancel"]');
 	await click(page, 'button[aria-label="Finish and save session"]');
-	ok(`${tag}: aviso de guardado en inglés`, (await toast(page, 'Saved')).startsWith('Saved: '), await toast(page));
+	ok(`${tag}: aviso de guardado en inglés`, (await toast(page, 'Session saved')).startsWith('Session saved: '), await toast(page));
 
 	// Pomodoro en inglés
 	await click(page, 'button.nav-item[title="Pomodoro"]');
@@ -422,7 +422,7 @@ async function i18nPass(width, height, tag) {
 	await click(page, 'button.nav-item[title="Pomodoro"]');
 	await page.waitForSelector('button[aria-label="Finish and save session"]');
 	await click(page, 'button[aria-label="Finish and save session"]');
-	await toast(page, 'Saved');
+	await toast(page, 'Session saved');
 
 	// Menú de cuenta en inglés
 	await click(page, '#account-btn');
@@ -948,7 +948,7 @@ if (process.env.DEMO) {
 	await p.goto(BASE + '/flowtime', { waitUntil: 'networkidle0' });
 	await p.waitForSelector('.toast.phase', { timeout: 8000 });
 	const fr = await p.$eval('.toast.phase', (t) => ({ msg: t.querySelector('.toast-msg').textContent.replace(/\s+/g, ' ').trim(), act: t.querySelector('.toast-acts button')?.textContent.trim() }));
-	ok('Flowtime: aviso al cumplir el descanso sugerido del par', fr.msg.startsWith('Descanso sugerido cumplido: 30 min') && fr.act === 'Volver al trabajo', JSON.stringify(fr));
+	ok('Flowtime: aviso al cumplir el descanso sugerido del par', fr.msg.startsWith('Descanso del par cumplido: 30 min') && fr.act === 'Volver al trabajo', JSON.stringify(fr));
 	await click(p, '.toast.phase .toast-acts button');
 	await sleep(300);
 	ok('Flowtime: la acción del aviso vuelve al trabajo', !!(await p.$('.clock.work.on')));
@@ -1413,7 +1413,7 @@ async function page_shot_sizes(p, url, name) {
 	await p.goto(BASE + '/entrar', { waitUntil: 'networkidle0' });
 	await p.type('#f-email', 'nora@ejemplo');
 	await p.keyboard.press('Enter');
-	ok('Entrar: validación del correo en el cliente', (await text(p, '.err')) === 'Correo no válido' && (await p.$eval('#f-email', (e) => e.getAttribute('aria-invalid'))) === 'true');
+	ok('Entrar: validación del correo en el cliente', (await text(p, '.err')) === 'Escribe un correo válido' && (await p.$eval('#f-email', (e) => e.getAttribute('aria-invalid'))) === 'true');
 	await clearType(p, '#f-email', 'nora@ejemplo.com');
 	await p.keyboard.press('Enter');
 	ok('Entrar: falta la contraseña', (await text(p, '.err')) === 'Escribe tu contraseña');
@@ -1441,7 +1441,7 @@ async function page_shot_sizes(p, url, name) {
 	await p.type('#f-pass', 'defgh');
 	await p.keyboard.press('Enter');
 	await p.waitForFunction(() => document.querySelector('.err')?.textContent.includes('Ya hay'), { timeout: 5000 }).catch(() => {});
-	ok('Crear cuenta: correo ya registrado (email_taken) traducido', (await text(p, '.err')) === 'Ya hay una cuenta con ese correo' && (await p.$eval('#f-email', (e) => e.getAttribute('aria-invalid'))) === 'true');
+	ok('Crear cuenta: correo ya registrado (email_taken) traducido', (await text(p, '.err')) === 'Ya hay una cuenta con ese correo. Prueba a entrar' && (await p.$eval('#f-email', (e) => e.getAttribute('aria-invalid'))) === 'true');
 	dropError((e) => e.includes('409'));
 	await page_shot_sizes(p, '/registro', 'registro');
 	// Registro en inglés: el idioma elegido pasa a los ajustes de la cuenta.
@@ -1596,7 +1596,7 @@ async function page_shot_sizes(p, url, name) {
 	await p.waitForSelector('#h-flow');
 	await sleep(1500);
 	await click(p, 'button[aria-label="Terminar y guardar sesión"]');
-	await toast(p, 'Guardado');
+	await toast(p, 'Sesión guardada');
 	ok('Cuentas: A tiene una sesión sincronizada', (await total()) === 1);
 	await p.evaluate(() => {
 		const end = Date.now() - 120_000;
