@@ -183,12 +183,12 @@
 	</section>
 	<div class="auth-side" aria-hidden="true">
 		<div class="frame auth-frame">
+			<p class="auth-quote">{t.authAside}</p>
 			<div class="auth-clocks">
 				<ShowClock phase="work" ms={FLOW.work} goal={FLOW.pair.work} on actions={false} />
 				<ShowClock phase="rest" ms={FLOW.rest} goal={FLOW.pair.rest} actions={false} />
 			</div>
 			<ShowWeek />
 		</div>
-		<p class="auth-quote">{t.authAside}</p>
 	</div>
 </main>

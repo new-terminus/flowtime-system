@@ -87,7 +87,8 @@ flowtime-system/
   db/seed/                datos de ejemplo (historial de la maqueta)
   docs/diseno/            maqueta aprobada
   docs/esquema-db.md      tablas y relaciones
-  tests/e2e/              prueba en navegador sin interfaz (Puppeteer)
+  tests/e2e/              prueba en navegador sin interfaz (Puppeteer); proporciones.mjs
+                          captura presentación, acceso y app a 1920/1440/1280/390 px
 ```
 
 ## Backend
@@ -186,7 +187,9 @@ curl -b c.txt "$B/sessions/export?lang=en"
 - **Retícula y componentes comunes:** las cuatro pantallas tienen la misma cabecera (título a la
   izquierda, acciones por icono a la derecha) y el contenido alineado arriba. Inicio, Flowtime y
   Pomodoro usan columna principal + columna lateral del mismo ancho (`--side`) y separación
-  (`--gap`); Configuración ocupa la columna principal de esa retícula. Solo hace scroll el
+  (`--gap`); Configuración ocupa la columna principal de esa retícula. Con la retícula a dos
+  columnas, Inicio ocupa el alto de la ventana (el gráfico crece hasta un tope y el historial
+  queda debajo) y la columna lateral de Flowtime y Pomodoro llega hasta el final de los relojes. Solo hace scroll el
   documento: la barra lateral ocupa siempre el alto de la ventana (`100dvh`, con `100vh` de
   respaldo) y se queda fija (`position: sticky`) con Mi cuenta abajo; por eso `.app` recorta
   con `overflow: clip` y no con `hidden`, que la convertiría en contenedor de scroll y anularía
@@ -229,13 +232,17 @@ curl -b c.txt "$B/sessions/export?lang=en"
   Flowtime, el gráfico semanal y el anillo de Pomodoro) hecha con las clases reales y datos de
   muestra fijos (`components/pub/sample.ts`), sin capturas; secciones de Flowtime, Pomodoro,
   Inicio (con el inicio de semana conmutable) y Notificaciones, una fila de detalles, CTA
-  final y pie. Entradas suaves al aparecer (`reveal.ts`, IntersectionObserver), anuladas con
+  final y pie. Hero a 5/7 con el titular y la vista en el mismo eje; la vista guarda la
+  proporción de la app a ese tamaño (barra compacta, tarjetas casi cuadradas). Las cuatro
+  secciones comparten rejilla interna: texto arriba (títulos a la misma altura en cada fila) y
+  mini vista centrada. Entradas suaves al aparecer (`reveal.ts`, IntersectionObserver), anuladas con
   `prefers-reduced-motion`.
 - **Entrar y Crear cuenta** son páginas propias (`components/pub/AuthPage.svelte`): labels
   reales, `autocomplete` (`email`, `current-password`, `new-password`, `name`), mostrar u
   ocultar la contraseña, el mínimo de 6 caracteres visible, validación en el cliente y errores
   de la API traducidos por su código, estado de carga en el botón y enlace cruzado que conserva
-  `next`. En escritorio llevan al lado una vista de muestra; en móvil, solo el formulario.
+  `next`. En escritorio llevan al lado una vista de muestra, con su leyenda dentro y la misma altura que
+  el formulario (mismo eje vertical); en móvil, solo el formulario.
 - **Barra lateral:** Inicio, Flowtime y Pomodoro arriba; Configuración abajo, justo encima de
   Mi cuenta. Mi cuenta abre un menú con el nombre y el correo y una sola acción, Cerrar sesión.
   Cada grupo tiene su indicador: dentro del de arriba se desliza; al pasar de un grupo a otro se

@@ -39,7 +39,7 @@
   --fs-brand:18px;
   --fs-num:28px;     --fw-num:300;  --ls-num:-.04em;
   /* Solo en la presentación, Entrar y Crear cuenta (también fijos en px) */
-  --fs-display:56px; --fs-display-sm:36px; --fs-lead:16px; --fs-h2:30px;
+  --fs-display:60px; --fs-display-sm:36px; --fs-lead:16px; --fs-h2:30px;
 
   /* Retícula */
   --side:calc(24rem + var(--x) * .05);
@@ -132,6 +132,8 @@ h2 { font-size:var(--fs-body); font-weight:var(--fw-strong) }
 /* Inicio */
 .home-main { display:grid; gap:var(--gap); min-width:0 }
 .summary { margin-bottom:var(--s-4); color:#b1a9ba; font-size:var(--fs-small) }
+/* La etiqueta ("de trabajo · Esta semana") no se parte: si no cabe junto a la cifra, baja entera */
+.summary span { display:inline-block }
 .summary strong { margin-right:var(--s-2); color:#f5f2fa; font-size:var(--fs-num); font-weight:500; letter-spacing:var(--ls-num); font-variant-numeric:tabular-nums }
 .bars { display:flex; height:calc(12.4rem + var(--x) * .12) }
 .bcol { flex:1; display:flex; flex-direction:column; align-items:center; gap:var(--s-2); min-width:0; padding:0; border:0; border-radius:.6rem; background:none; color:#8f8699; font-size:var(--fs-small); cursor:default }
@@ -373,6 +375,20 @@ form.add { display:grid; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-
   .toast,.sounds { animation:none }
 }
 
+/* Con la retícula a dos columnas, Inicio ocupa el alto de la ventana (el gráfico crece hasta un
+   tope y el historial queda debajo) y la columna lateral de Flowtime y Pomodoro llega hasta el
+   final de los relojes, en vez de quedarse corta. */
+@container app (min-width:901px) {
+  .home-grid { flex:1 }
+  .home-main { display:flex; flex-direction:column; align-self:stretch }
+  .home-main > .week { flex:1 1 auto; display:flex; flex-direction:column; max-height:calc(48rem + var(--x) * .12) }
+  .home-main .bars { flex:1; height:auto; min-height:calc(12.4rem + var(--x) * .12) }
+}
+@container app (min-width:601px) {
+  .content > .panel,.pomo > .psettings { align-self:stretch }
+  .pomo > .psettings { align-content:start }
+}
+
 /* Adaptación al ancho */
 @container app (max-width:900px) {
   :root { --side:20rem }
@@ -457,18 +473,24 @@ a.btn { text-decoration:none }
 .rv { opacity:0; translate:0 2rem; transition:opacity .7s var(--ease),translate .7s var(--ease) }
 .rv.shown { opacity:1; translate:none }
 
-/* Hero */
-.landing { display:block; flex:1 }
-.hero { display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); align-items:center; gap:clamp(3.2rem,4vw,7.2rem); padding-block:clamp(4rem,8vh,9.6rem) clamp(4.8rem,7vh,8.8rem) }
+/* Ritmo vertical de la presentación: una sola separación entre secciones (--sec) y, dentro de
+   cada una, la escala --s-*. El hero arranca cerca de la cabecera. */
+.landing { --sec:7.2rem; display:block; flex:1 }
+
+/* Hero: texto 5/12 y vista 7/12, centrados en el mismo eje vertical */
+.hero { display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); align-items:center; gap:clamp(3.2rem,3.6vw,6.4rem); padding-top:5.6rem }
 .hero h1 { font-size:var(--fs-display); font-weight:640; letter-spacing:-.05em; line-height:1.04; text-wrap:balance }
-.hero-sub { max-width:44ch; margin-top:var(--s-6); color:#b8aec6; font-size:var(--fs-lead); line-height:1.6 }
+/* Medida de línea cómoda: unos 50 caracteres */
+.hero-sub { max-width:50ch; margin-top:var(--s-6); color:#b8aec6; font-size:var(--fs-lead); line-height:1.6; text-wrap:pretty }
 .hero-ctas { display:flex; flex-wrap:wrap; gap:var(--s-3); margin-top:var(--s-8) }
 
-/* Ventana de la app con datos de muestra */
+/* Ventana de la app con datos de muestra. Guarda la proporción de la app a ese tamaño: barra
+   lateral compacta (la de la app por debajo de 780 px) y tarjetas casi cuadradas, con el anillo
+   a dos tercios del ancho, como en Flowtime. */
 .frame { position:relative; overflow:hidden; border:1px solid #2a2135; border-radius:2.2rem; background:linear-gradient(180deg,#141118,#0f0e12);
   box-shadow:0 0 0 1px #ffffff05,0 4rem 10rem -3rem #000,0 0 14rem -5rem #7019e966 }
 .frame .ib,.frame .play,.feature-view .ib,.feature-view .btn,.feature-view .pick { pointer-events:none; cursor:default }
-.showcase { display:grid; grid-template-columns:5.6rem minmax(0,1fr) }
+.showcase { display:grid; grid-template-columns:5.2rem minmax(0,1fr) }
 .frame-rail { display:flex; flex-direction:column; align-items:center; gap:var(--s-2); padding:var(--s-4) 0 var(--s-3); border-right:1px solid #261d33; background:linear-gradient(164deg,#1a102c,#131019 86%) }
 .frame-brand { margin-bottom:var(--s-3); font-size:var(--fs-brand); font-weight:680; letter-spacing:-.045em; line-height:2.9rem }
 .frame-rail .tile.cur { border-color:#9249fa; background:#7019e9; color:#fff; box-shadow:0 0 1.4rem #7019e955 }
@@ -477,52 +499,62 @@ a.btn { text-decoration:none }
 .frame-body { min-width:0; padding:var(--s-4) }
 .frame-title { margin:var(--s-1) 0 var(--s-4); font-size:var(--fs-title); font-weight:var(--fw-title); letter-spacing:-.03em; line-height:1.2 }
 .frame-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s-3) }
-.frame .dial { margin:var(--s-3) auto var(--s-4) }
-.frame .pdial { width:min(100%,calc(17rem + var(--x) * .1)); margin:var(--s-2) auto }
-.frame-grid .week { display:flex; flex-direction:column }
+.frame .dial { width:66%; margin:var(--s-3) auto var(--s-4) }
+.frame .pdial { width:66%; margin:var(--s-3) auto var(--s-1) }
+.frame-grid .week,.auth-frame .week { display:flex; flex-direction:column }
 .frame-grid .week .bars,.auth-frame .week .bars { flex:1; min-height:11rem; height:auto }
 
-/* Secciones */
-.features { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s-4); padding-block:var(--s-8) }
-.feature { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); align-items:center; gap:var(--s-6); padding:var(--s-6); border:1px solid var(--card-bd); border-radius:2rem; background:var(--card-bg) }
+/* Secciones 2×2: misma rejilla interna en las cuatro. El texto (icono, título y párrafo) va
+   arriba, así que en cada fila queda a la misma altura; la mini vista se centra en el resto. */
+.features { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s-4); margin-top:var(--sec) }
+.feature { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); align-items:start; gap:var(--s-6); padding:var(--s-6); border:1px solid var(--card-bd); border-radius:2rem; background:var(--card-bg) }
 .feature-text .tile { width:3.6rem; height:3.6rem; margin-bottom:var(--s-4); border-radius:var(--inset-r) }
 .feature h2 { margin-bottom:var(--s-2); font-size:var(--fs-title); font-weight:var(--fw-title); letter-spacing:-.03em; line-height:1.2 }
 .feature p { color:#b1a9ba; line-height:1.6 }
-.feature-view { min-width:0 }
+.feature-view { align-self:center; min-width:0 }
 .fv-clocks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s-2) }
 .fv-clocks .clock { padding:var(--s-3) }
-.fv-clocks .dial { width:100%; margin:var(--s-2) auto 0 }
+.fv-clocks .dial { width:80%; margin:var(--s-3) auto var(--s-1) }
 .fv-clocks .guide { display:none }
 .fv-pairs { grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:var(--s-2) }
 .fv-pairs .pick { padding:var(--s-2) var(--s-3) }
 .fv-steps { padding:var(--s-3) }
 .fv-cycle { margin:var(--s-4) 0 var(--s-2); color:#8f8699; font-size:var(--fs-small) }
 .fv-bar { width:100%; margin-top:0 }
-.fv-week { display:grid; gap:var(--s-3) }
-.fv-week .seg { justify-self:start }
-.fv-week .week .bars { height:11rem }
-.fv-notify .toast { box-shadow:var(--on-glow); animation:none }
-.fv-tones { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2); margin-top:var(--s-4); color:#9d8ab8 }
+.fv-week .week .bars { height:9rem }
+/* El inicio de semana va en una fila de ajuste pegada al gráfico, como en Configuración */
+.fv-start { display:flex; align-items:center; justify-content:space-between; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-1) var(--s-1) var(--s-1) var(--s-3); border:1px solid var(--inset-bd); border-radius:var(--inset-r); background:var(--inset-bg); color:#cfc4de; font-size:var(--fs-small) }
+.fv-start > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.fv-notify { display:grid; gap:var(--s-2) }
+.fv-notify .toast { animation:none; box-shadow:none }
+.fv-notify .toast.phase { box-shadow:var(--on-glow) }
+.fv-notify .toast:not(.phase) { margin-inline:var(--s-3); opacity:.8 }
+.fv-tones { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2); margin-top:var(--s-2); color:#9d8ab8 }
 .fv-tone { padding:var(--s-1) var(--s-3); border:1px solid var(--inset-bd); border-radius:999px; background:var(--inset-bg); color:#cfc4de; font-size:var(--fs-small) }
 .fv-tone.on { border-color:#9249fa; background:#221735; color:#fff }
 .fv-tone.extra { border-style:dashed; color:#8f8699 }
+
+/* Detalles */
 .eyebrow { margin-bottom:var(--s-4); color:#8d7aa9; font-size:var(--fs-section); font-weight:var(--fw-section); letter-spacing:.09em; text-transform:uppercase }
-.traits { padding-block:var(--s-8) }
+.traits { margin-top:var(--sec) }
 .traits ul { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--s-4); margin:0; padding:0; list-style:none }
 .traits li { display:flex; align-items:flex-start; gap:var(--s-3); padding-top:var(--s-4); border-top:1px solid #2a2433 }
 .traits h3 { margin:0 0 var(--s-1); font-size:var(--fs-body); font-weight:var(--fw-strong) }
 .traits p { color:#9a90a6; font-size:var(--fs-small); line-height:1.55 }
-.final { display:grid; justify-items:center; gap:var(--s-3); margin-block:var(--s-8) clamp(4.8rem,8vh,9.6rem); padding:clamp(3.2rem,4vw,4.8rem) var(--s-6); border:1px solid var(--on-bd); border-radius:2.4rem; text-align:center;
-  background:radial-gradient(44rem 22rem at 50% 0%,#7019e930,transparent 70%),var(--card-bg); box-shadow:var(--on-glow) }
+
+/* Cierre: una banda baja, con el texto a la izquierda y el botón a la derecha */
+.final { display:flex; align-items:center; justify-content:space-between; gap:var(--s-6); margin-block:var(--sec); padding:var(--s-8) clamp(3.2rem,4vw,5.6rem); border:1px solid var(--on-bd); border-radius:2.4rem;
+  background:radial-gradient(44rem 22rem at 20% 0%,#7019e930,transparent 70%),var(--card-bg); box-shadow:var(--on-glow) }
 .final h2 { font-size:var(--fs-h2); font-weight:640; letter-spacing:-.04em; line-height:1.15; text-wrap:balance }
-.final p { color:#b1a9ba; font-size:var(--fs-lead) }
-.final .btn { margin-top:var(--s-3) }
-.pub-foot { display:flex; align-items:center; justify-content:space-between; gap:var(--s-3); padding-block:var(--s-6); color:#8f8699; font-size:var(--fs-small) }
+.final p { margin-top:var(--s-2); color:#b1a9ba; font-size:var(--fs-lead) }
+.final .btn { flex:none }
+.pub-foot { display:flex; align-items:center; justify-content:space-between; gap:var(--s-3); padding-block:var(--s-6); border-top:1px solid #1d1923; color:#8f8699; font-size:var(--fs-small) }
 .pub-foot .pub-logo { color:#ddd6e7 }
 
-/* Entrar y Crear cuenta */
-.auth { flex:1; display:grid; grid-template-columns:minmax(0,44rem) minmax(0,54rem); justify-content:center; align-items:center; gap:clamp(3.2rem,6vw,9.6rem); padding-block:clamp(3.2rem,7vh,8rem) }
-.auth-card { padding:clamp(2.4rem,3vw,4rem); border:1px solid var(--card-bd); border-radius:2.2rem; background:var(--card-bg); box-shadow:0 3rem 8rem -3rem #000 }
+/* Entrar y Crear cuenta: formulario y vista en la misma fila y con la misma altura, así que
+   comparten eje vertical; la leyenda va dentro de la vista, como su título. */
+.auth { flex:1; display:grid; grid-template-columns:minmax(0,42rem) minmax(0,56rem); justify-content:center; align-content:center; align-items:stretch; gap:clamp(3.2rem,5vw,7.2rem); padding-block:var(--s-8) 4.8rem }
+.auth-card { display:flex; flex-direction:column; justify-content:center; padding:clamp(2.8rem,3vw,4rem); border:1px solid var(--card-bd); border-radius:2.2rem; background:var(--card-bg); box-shadow:0 3rem 8rem -3rem #000 }
 .auth-card h1 { font-size:var(--fs-num); font-weight:640; letter-spacing:-.04em }
 .auth-sub { margin:var(--s-2) 0 var(--s-6); color:#b1a9ba }
 #auth-form { display:grid; gap:var(--s-4) }
@@ -541,14 +573,16 @@ a.btn { text-decoration:none }
 .auth-alt { margin-top:var(--s-6); color:#9a90a6; text-align:center }
 .auth-alt a { border-radius:.4rem; color:#cdb6ff; font-weight:var(--fw-strong); text-decoration:none }
 .auth-alt a:hover { color:#fff; text-decoration:underline }
-.auth-side { display:grid; gap:var(--s-6) }
-.auth-frame { display:grid; gap:var(--s-3); padding:var(--s-4) }
+.auth-side { display:flex; min-width:0 }
+.auth-frame { flex:1; display:flex; flex-direction:column; gap:var(--s-3); padding:var(--s-4) }
+.auth-frame .week { flex:1 }
+.auth-quote { margin:var(--s-1) var(--s-1) var(--s-1); color:#e9e2f3; font-size:var(--fs-title); font-weight:600; letter-spacing:-.03em; line-height:1.25; text-wrap:balance }
 .auth-clocks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s-3) }
-.auth-clocks .dial { margin-bottom:var(--s-2) }
-.auth-quote { color:#e9e2f3; font-size:var(--fs-title); font-weight:600; letter-spacing:-.03em; line-height:1.3; text-align:center; text-wrap:balance }
+.auth-clocks .dial { width:62%; margin:var(--s-2) auto var(--s-1) }
+.auth-frame .week .bars { min-height:8rem }
 
 @media (max-width:1180px) {
-  .hero { grid-template-columns:minmax(0,1fr) }
+  .hero { grid-template-columns:minmax(0,1fr); gap:var(--s-8) }
   .hero-copy { max-width:64rem }
   .features { grid-template-columns:minmax(0,1fr) }
   .traits ul { grid-template-columns:repeat(2,minmax(0,1fr)) }
@@ -558,21 +592,25 @@ a.btn { text-decoration:none }
   .auth-side { display:none }
 }
 @media (max-width:760px) {
+  .landing { --sec:4.8rem }
   .pub-head .pub-logo > span:last-child { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
   .pub-actions { gap:var(--s-1) }
   .pub-actions .btn { padding-inline:var(--s-2) }
-  .hero { padding-block:var(--s-8) var(--s-6) }
+  .hero { padding-top:var(--s-8); gap:var(--s-6) }
   .hero h1 { font-size:var(--fs-display-sm) }
   .hero-sub { font-size:15px }
+  .hero-ctas { margin-top:var(--s-6) }
   .hero-ctas .btn { flex:1 }
   .showcase { grid-template-columns:minmax(0,1fr) }
   .frame-rail,.frame-grid > .stage { display:none }
   .frame-body { padding:var(--s-3) }
   .frame-grid { gap:var(--s-2) }
   .frame-grid .clock { padding:var(--s-3) }
+  .frame .dial { width:78% }
   .frame-grid .week { grid-column:1 / -1 }
   .feature { grid-template-columns:minmax(0,1fr); gap:var(--s-4); padding:var(--s-4) }
   .traits ul { grid-template-columns:minmax(0,1fr) }
+  .final { flex-direction:column; align-items:stretch; gap:var(--s-4); padding:var(--s-6) var(--s-4); text-align:center }
   .final h2 { font-size:var(--fs-num) }
   .pub-foot { flex-direction:column; align-items:flex-start }
   .auth { padding-block:var(--s-6) }

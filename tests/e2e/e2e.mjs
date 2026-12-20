@@ -1350,7 +1350,32 @@ async function page_shot_sizes(p, url, name) {
 		ok(`Presentación ${w}×${h}: ${w >= 1440 ? 'usa el ancho (dos columnas)' : 'una sola columna'} y sin desborde`, m.ox <= 0 && want, JSON.stringify(m));
 		await fullShot(p, `90-presentacion-${w}`);
 	}
+	// Alineación a 1440 px: en cada fila de secciones, los títulos de las dos tarjetas empiezan a
+	// la misma altura (±2 px) y las tarjetas miden lo mismo.
 	await p.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+	await p.goto(BASE + '/', { waitUntil: 'networkidle0' });
+	await p.evaluate(() => document.querySelectorAll('.rv').forEach((e) => e.classList.add('shown')));
+	await animationsDone(p);
+	const rowsAl = await p.evaluate(() => {
+		const f = [...document.querySelectorAll('.feature')].map((e) => ({ card: e.getBoundingClientRect(), h2: e.querySelector('h2').getBoundingClientRect() }));
+		return [[f[0], f[1]], [f[2], f[3]]].map(([a, b]) => ({ dTop: Math.abs(a.h2.top - b.h2.top), dHeight: Math.abs(a.card.height - b.card.height) }));
+	});
+	ok('Presentación 1440: títulos de cada fila de secciones a la misma altura (±2 px) y tarjetas iguales', rowsAl.every((r) => r.dTop <= 2 && r.dHeight <= 2), JSON.stringify(rowsAl));
+	const authAl = async (url) => {
+		await p.goto(BASE + url, { waitUntil: 'networkidle0' });
+		await animationsDone(p);
+		return p.evaluate(() => {
+			const mid = (sel) => {
+				const r = document.querySelector(sel).getBoundingClientRect();
+				return r.top + r.height / 2;
+			};
+			return Math.round(Math.abs(mid('.auth-card') - mid('.auth-frame')));
+		});
+	};
+	for (const url of ['/entrar', '/registro']) {
+		const d = await authAl(url);
+		ok(`${url} 1440: formulario y vista con el mismo centro vertical (≤ 24 px)`, d <= 24, `${d}px`);
+	}
 	const r1 = await p.goto(BASE + '/flowtime', { waitUntil: 'networkidle0' });
 	ok('Sin sesión: /flowtime redirige a /entrar?next=/flowtime', path(p) === '/entrar?next=/flowtime' && r1.request().redirectChain()[0]?.response()?.status() === 302, path(p));
 	for (const r of ['/inicio', '/pomodoro', '/configuracion']) {

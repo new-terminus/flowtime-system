@@ -107,11 +107,14 @@
 				<p>{t.fHomeText}</p>
 			</div>
 			<div class="feature-view fv-week">
-				<div class="seg" role="group" aria-label={t.weekStart}>
-					<button type="button" aria-pressed={weekStart === 'mon'} onclick={() => (weekStart = 'mon')}>{t.monday}</button>
-					<button type="button" aria-pressed={weekStart === 'sun'} onclick={() => (weekStart = 'sun')}>{t.sunday}</button>
-				</div>
 				<div aria-hidden="true"><ShowWeek {weekStart} /></div>
+				<div class="fv-start">
+					<span id="fv-start-l">{t.weekStart}</span>
+					<div class="seg" role="group" aria-labelledby="fv-start-l">
+						<button type="button" aria-pressed={weekStart === 'mon'} onclick={() => (weekStart = 'mon')}>{t.monday}</button>
+						<button type="button" aria-pressed={weekStart === 'sun'} onclick={() => (weekStart = 'sun')}>{t.sunday}</button>
+					</div>
+				</div>
 			</div>
 		</article>
 
@@ -126,6 +129,10 @@
 					<span class="toast-ic"><Icon name="rest" /></span>
 					<span class="toast-msg"><strong>{t.focusEnded}</strong><span>{t.restStarts}</span></span>
 					<span class="toast-acts"><span class="btn">{t.skip}</span></span>
+				</div>
+				<div class="toast">
+					<span class="toast-ic"><Icon name="work" /></span>
+					<span class="toast-msg"><strong>{t.restEnded}</strong><span>{t.focusStarts}</span></span>
 				</div>
 				<div class="fv-tones">
 					<Icon name="vol" />
@@ -154,8 +161,10 @@
 	</section>
 
 	<section class="final" aria-labelledby="final-h" {@attach reveal}>
-		<h2 id="final-h">{t.finalTitle}</h2>
-		<p>{t.finalText}</p>
+		<div>
+			<h2 id="final-h">{t.finalTitle}</h2>
+			<p>{t.finalText}</p>
+		</div>
 		<a class="btn primary lg" href="/registro">{t.signUp}<Icon name="arrow" /></a>
 	</section>
 </main>
