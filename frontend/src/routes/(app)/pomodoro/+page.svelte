@@ -59,7 +59,11 @@
 		}
 	}
 
-	onMount(() => { void refreshPresets(api.presets); });
+	let panelOpen = $state(true);
+	onMount(() => {
+		panelOpen = (document.querySelector('.wrap')?.clientWidth ?? 1000) > 600;
+		void refreshPresets(api.presets);
+	});
 
 	function applyPreset(preset: Omit<PomoPreset, 'id'>) {
 		if (pomo.live || busy) return;
@@ -106,14 +110,18 @@
 	<header class="top">
 		<h1 id="h-pomo" tabindex="-1">Pomodoro</h1>
 		<div class="tools">
-			{#if pomo.start && !pomo.done}
-				<button type="button" class="ib" aria-label={t.finishSave} title={t.finishSave} onclick={finish}>
+			{#if pomo.live}
+				<button type="button" class="ib finish-session" aria-label={t.finishSave} title={t.finishSave} onclick={finish}>
 					<Icon name="stop" />
 				</button>
 			{/if}
+			<button type="button" class="ib" aria-controls="pomo-panel" aria-expanded={panelOpen}
+				aria-label={t.presets} title={t.presets} onclick={() => panelOpen = !panelOpen}>
+				<Icon name="panel" />
+			</button>
 		</div>
 	</header>
-	<div class="pomo">
+	<div class={['pomo', !panelOpen && 'closed']}>
 		<section
 			class={['stage', pomo.phase === 'rest' && !pomo.done && 'rest', pomo.running && 'on', pomo.done && 'done']}
 			aria-label={t.pomoTimer}
@@ -148,7 +156,7 @@
 				{/each}
 			</div>
 		</section>
-		<section class="psettings" aria-labelledby="ps-h">
+		<section class="psettings" id="pomo-panel" hidden={!panelOpen} aria-labelledby="ps-h">
 			<div class="panel-head">
 				<h2 id="ps-h">{t.presets}</h2>
 				<button type="button" class="ib new-preset" aria-label={t.newPreset} title={t.newPreset}
@@ -196,9 +204,6 @@
 				</form>
 			{/if}
 			{#if app.ready}
-				{#if pomo.live}
-					<p class="preset-hint">{t.presetLocked}</p>
-				{/if}
 				<ul class="list presets" aria-labelledby="ps-h">
 					{#each visiblePresets as preset (preset.id)}
 						{const label = $derived(`${t.work} ${durMin(preset.work_min)}, ${t.rest} ${durMin(preset.rest_min)}, ${t.cycles} ${preset.cycles}`)}

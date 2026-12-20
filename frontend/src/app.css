@@ -117,7 +117,7 @@ h2 { font-size:var(--fs-body); font-weight:var(--fw-strong) }
 /* Retícula común: columna principal + columna lateral */
 .home-grid,.content,.pomo,.cfg { display:grid; grid-template-columns:minmax(0,1fr) var(--side); gap:var(--gap); align-items:start }
 .home-grid > *,.content > *,.pomo > * { min-width:0 }
-.content.closed { grid-template-columns:minmax(0,1fr) }
+.content.closed,.pomo.closed { grid-template-columns:minmax(0,1fr) }
 
 /* Tarjeta común */
 .week,.recent,.quick,.clock,.stage,.panel,.psettings,.card { position:relative; padding:var(--card-pad); border:1px solid var(--card-bd); border-radius:var(--card-r); background:var(--card-bg); transition:border-color .2s,box-shadow .2s }
@@ -135,7 +135,7 @@ h2 { font-size:var(--fs-body); font-weight:var(--fw-strong) }
 /* La etiqueta ("de trabajo · Esta semana") no se parte: si no cabe junto a la cifra, baja entera */
 .summary span { display:inline-block }
 .summary strong { margin-right:var(--s-2); color:#f5f2fa; font-size:var(--fs-num); font-weight:500; letter-spacing:var(--ls-num); font-variant-numeric:tabular-nums }
-.bars { display:flex; height:calc(12.4rem + var(--x) * .12) }
+.bars { display:flex; height:calc(11.5rem + var(--x) * .11) }
 .bcol { flex:1; display:flex; flex-direction:column; align-items:center; gap:var(--s-2); min-width:0; padding:0; border:0; border-radius:.6rem; background:none; color:#8f8699; font-size:var(--fs-small); cursor:default }
 .bar-area { flex:1; display:flex; align-items:flex-end; justify-content:center; width:100%; border-bottom:1px solid #2a2433 }
 .bar-area i { width:min(calc(2.4rem + var(--x) * .02),58%); border-radius:.4rem .4rem 0 0; background:#9d5cff; transition:filter .15s,opacity .15s }
@@ -287,9 +287,8 @@ form.add { display:grid; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-
 .bar span.r i { background:#c9b2ff }
 .psettings { display:grid; gap:var(--s-2) }
 .psettings .panel-head { grid-column:1/-1; margin-bottom:0 }
-.presets,.preset-hint { grid-column:1/-1 }
+.presets { grid-column:1/-1 }
 .psettings form.add { grid-column:1/-1; margin-top:0 }
-.preset-hint { color:#b7aac9; font-size:var(--fs-small) }
 .presets .pick { grid-template-columns:1fr auto; padding-right:3.8rem }
 .presets .preset-count { grid-column:2; grid-row:1 / 3; color:#c9b2ff }
 .presets .pick:disabled { cursor:default }
@@ -425,8 +424,8 @@ form.add { display:grid; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-
 @container app (min-width:901px) {
   .home-grid { flex:1 }
   .home-main { display:flex; flex-direction:column; align-self:stretch }
-  .home-main > .week { flex:1 1 auto; display:flex; flex-direction:column; max-height:calc(48rem + var(--x) * .12) }
-  .home-main .bars { flex:1; height:auto; min-height:calc(12.4rem + var(--x) * .12) }
+  .home-main > .week { flex:.9 1 auto; display:flex; flex-direction:column; max-height:calc(45rem + var(--x) * .11) }
+  .home-main .bars { flex:1; height:auto; min-height:calc(11.5rem + var(--x) * .11) }
 }
 @container app (min-width:601px) {
   .content > .panel,.pomo > .psettings { align-self:stretch }
@@ -450,7 +449,7 @@ form.add { display:grid; gap:var(--s-2); margin-top:var(--s-2); padding:var(--s-
 }
 @container app (max-width:600px) {
   .content,.pomo { grid-template-columns:minmax(0,1fr) }
-  .panel { position:absolute; z-index:3; top:calc(var(--s-6) + 3.6rem + var(--s-1)); right:var(--s-3); width:22rem; box-shadow:0 1.4rem 3.4rem #000c }
+  .panel,.psettings { position:absolute; z-index:3; top:calc(var(--s-6) + 3.6rem + var(--s-1)); right:var(--s-3); width:22rem; box-shadow:0 1.4rem 3.4rem #000c }
   .psettings { grid-template-columns:repeat(3,minmax(0,1fr)) }
 }
 @container app (max-width:440px) {

@@ -19,6 +19,12 @@ try {
 	});
 	await page.goto(BASE + '/pomodoro');
 	await page.waitForSelector('.new-preset:enabled');
+	const toggle = '.tools [aria-controls="pomo-panel"]';
+	const widthOpen = await page.$eval('.stage', el => el.clientWidth);
+	await page.click(toggle);
+	assert.ok(await page.$('#pomo-panel[hidden]'));
+	assert.ok(await page.$eval('.stage', el => el.clientWidth) > widthOpen);
+	await page.click(toggle);
 	assert.equal(await page.$('.step'), null);
 	await page.click('.new-preset');
 	await page.click('.step:not(.r,.c) button:last-child');
@@ -52,15 +58,35 @@ try {
 		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 		await page.screenshot({ path: `${out}/pomodoro-presets-${width}.png`, fullPage: true });
 	}
+	await page.click(toggle);
 	await page.click('.play');
 	await page.waitForSelector('.presets .pick:disabled');
 	assert.ok(await page.$('.nav-item[title="Pomodoro"] .live'));
+	await page.click('.actions button:last-child');
+	await page.click('.actions button:last-child');
+	await page.waitForSelector('.pcycle i:nth-child(2).cur');
+	for (const width of [1100, 400]) {
+		await page.setViewport({ width, height: 820 });
+		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+		await page.screenshot({ path: `${out}/pomodoro-reset-${width}.png`, fullPage: true });
+	}
 	await page.click('.play');
 	assert.equal(await page.$('.nav-item .live'), null);
 	assert.equal(await page.$('.presets .pick:enabled'), null);
+	await page.click(toggle);
 	await page.click('.presets .del');
 	await page.waitForFunction(() => document.querySelectorAll('.presets li').length === 1);
 	assert.equal(await page.$('.stage.on'), null);
+	await page.click('.tools .finish-session');
+	await page.waitForSelector('.pcycle i:first-child.cur');
+	assert.equal(await page.$('.tools .finish-session'), null);
+	assert.equal(await page.$('.stage.on'), null);
+	await page.reload();
+	await page.waitForSelector('#pomo-panel[hidden]');
+	await page.click(toggle);
+	await page.waitForSelector('.presets .pick:enabled');
+	assert.ok(await page.$('.pcycle i:first-child.cur'));
+	assert.equal(await page.$eval('.ptime', el => el.textContent), '25:00');
 	console.log('Configuraciones de Pomodoro OK');
 } finally {
 	await browser.close();
