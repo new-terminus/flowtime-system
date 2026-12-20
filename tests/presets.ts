@@ -18,15 +18,26 @@ try {
 		if (!res.ok) throw Error(await res.text());
 	});
 	await page.goto(BASE + '/pomodoro');
+	await page.waitForSelector('.new-preset:enabled');
+	assert.equal(await page.$('.step'), null);
+	await page.click('.new-preset');
+	await page.click('.step:not(.r,.c) button:last-child');
+	await page.click('.form-actions button:first-child');
+	assert.equal(await page.$eval('.ptime', el => el.textContent), '25:00');
+	await page.click('.new-preset');
 	await page.waitForSelector('.save-preset:enabled');
 	await page.click('.save-preset');
+	await page.waitForSelector('.step', { hidden: true });
 	await page.waitForSelector('.presets .pick[aria-pressed="true"]');
+	await page.click('.new-preset');
+	assert.ok(await page.$('.save-preset:disabled'));
 	for (const selector of ['.step:not(.r,.c)', '.step.r', '.step.c']) {
 		await page.click(selector + ' button:last-child');
 	}
 	await page.waitForSelector('.save-preset:enabled');
 	await page.click('.save-preset');
 	await page.waitForSelector('.presets li:nth-child(2)');
+	assert.equal(await page.$('.step'), null);
 	await page.waitForNetworkIdle();
 	await page.reload();
 	await page.waitForSelector('.presets li:nth-child(2) .pick:enabled');
@@ -34,8 +45,7 @@ try {
 	await page.click('.presets li:last-child .pick');
 	await page.waitForFunction(() => document.querySelector('.ptime')?.textContent === '25:00');
 	assert.equal(await page.$('.stage.on'), null);
-	assert.equal(await page.$eval('.step.r output', el => el.textContent), '5 min');
-	assert.equal(await page.$eval('.step.c output', el => el.textContent), '× 4');
+	assert.match(await page.$eval('.pick[aria-pressed="true"]', el => el.textContent), /5 min.*× 4/);
 	assert.equal(await page.$('.save-preset'), null);
 	for (const width of [1100, 400]) {
 		await page.setViewport({ width, height: 820 });

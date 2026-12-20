@@ -159,9 +159,12 @@ ok('Flowtime: sesión guardada', t1.startsWith('Sesión guardada:'), t1);
 // Pomodoro: ajustar ciclos a 1, completar con "Terminar Pomodoro" y luego detener otro
 await click(page, 'button.nav-item[title="Pomodoro"]');
 await page.waitForSelector('#h-pomo');
+await click(page, '.new-preset');
 for (let i = 0; i < 3; i++) await click(page, 'button[aria-label="Menos ciclos"]');
 await sleep(300);
 ok('Pomodoro: ciclos ajustados a 1', (await text(page, '.step.c output')) === '× 1');
+await click(page, '.save-preset');
+await page.waitForSelector('.psettings form', { hidden: true });
 await click(page, 'button[aria-label="Comenzar"]');
 await sleep(2500);
 ok('Pomodoro: cuenta atrás en marcha', (await text(page, '.ptime')) < '25:00', await text(page, '.ptime'));

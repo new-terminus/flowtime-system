@@ -5,14 +5,14 @@
 	import { pomo } from '#lib/state/timers.svelte.ts';
 	import { durMin, MIN } from '#lib/format.ts';
 	import { onMount } from 'svelte';
-	import { api, type PomoPreset, type Settings } from '#lib/api.ts';
+	import { api, type PomoPreset } from '#lib/api.ts';
 	import { i18n } from '#lib/i18n.svelte.ts';
 
 	const t = $derived(i18n.t);
 
 	const LIM = { work: [5, 120], rest: [1, 30], cycles: [1, 8] } as const;
 	type K = keyof typeof LIM;
-	const FIELD: Record<K, keyof Settings> = { work: 'pomo_work_min', rest: 'pomo_rest_min', cycles: 'pomo_cycles' };
+	const FIELD = { work: 'work_min', rest: 'rest_min', cycles: 'cycles' } as const;
 	const LBL: Record<K, string> = $derived({ work: t.work, rest: t.rest, cycles: t.cycles });
 	const LOW: Record<K, string> = $derived({ work: t.workLower, rest: t.restLower, cycles: t.cyclesLower });
 	const ICON: Record<K, string> = { work: 'work', rest: 'rest', cycles: 'cycle' };
@@ -29,11 +29,29 @@
 		p.work_min === current.work_min && p.rest_min === current.rest_min && p.cycles === current.cycles
 	));
 
+	const visiblePresets = $derived(selected ? presets : [{ id: 0, ...current }, ...presets]);
+	let adding = $state(false);
+	let draft = $state({ work_min: 25, rest_min: 5, cycles: 4 });
+	const duplicate = $derived(presets.some(p =>
+		p.work_min === draft.work_min && p.rest_min === draft.rest_min && p.cycles === draft.cycles
+	));
+
+	async function savePreset(event: SubmitEvent) {
+		event.preventDefault();
+		if (duplicate || busy) return;
+		const preset = { ...draft };
+		if (await refreshPresets(() => api.savePreset(preset))) {
+			adding = false;
+			applyPreset(preset);
+		}
+	}
+
 	async function refreshPresets(request: () => Promise<PomoPreset[]>) {
 		if (busy) return;
 		busy = true;
 		try {
 			presets = await request();
+			return true;
 		} catch (error) {
 			app.toastError(error);
 		} finally {
@@ -43,7 +61,7 @@
 
 	onMount(() => { void refreshPresets(api.presets); });
 
-	function applyPreset(preset: PomoPreset) {
+	function applyPreset(preset: Omit<PomoPreset, 'id'>) {
 		if (pomo.live || busy) return;
 		void app.updateSettings({
 			pomo_work_min: preset.work_min,
@@ -71,16 +89,11 @@
 		}))
 	);
 
-	const value = (k: K) => app.settings[FIELD[k]] as number;
+	const value = (k: K) => draft[FIELD[k]];
 	const stepOf = (k: K, v: number, d: number) => (k === 'work' ? 5 : k === 'rest' ? ((d > 0 ? v < 5 : v <= 5) ? 1 : 5) : 1);
-	const minOf = (k: K) => (k === 'cycles' && pomo.start && !pomo.done ? Math.max(LIM.cycles[0], pomo.cycle) : LIM[k][0]);
-
-	async function step(k: K, d: number) {
+	function step(k: K, d: number) {
 		const v = value(k);
-		const nv = Math.min(LIM[k][1], Math.max(minOf(k), v + d * stepOf(k, v, d)));
-		if (nv === v) return;
-		await app.updateSettings({ [FIELD[k]]: nv });
-		pomo.syncLength();
+		draft[FIELD[k]] = Math.min(LIM[k][1], Math.max(LIM[k][0], v + d * stepOf(k, v, d)));
 	}
 
 	async function finish() {
@@ -137,56 +150,71 @@
 		</section>
 		<section class="psettings" aria-labelledby="ps-h">
 			<div class="panel-head">
-				<h2 id="ps-h">{t.pomoSettings}</h2>
-				{#if app.ready && !selected && !busy}
-					<button type="button" class="ib save-preset" aria-label={t.savePreset} title={t.savePreset}
-						onclick={() => refreshPresets(() => api.savePreset(current))}>
-						<Icon name="plus" />
-					</button>
-				{/if}
+				<h2 id="ps-h">{t.presets}</h2>
+				<button type="button" class="ib new-preset" aria-label={t.newPreset} title={t.newPreset}
+					aria-expanded={adding} disabled={!app.ready || busy}
+					onclick={() => {
+						if (!adding) draft = { ...current };
+						adding = !adding;
+					}}>
+					<Icon name="plus" />
+				</button>
 			</div>
-			{#each ['work', 'rest', 'cycles'] as const as k (k)}
-				{const v = $derived(value(k))}
-				<div class={['step', k === 'rest' && 'r', k === 'cycles' && 'c']}>
-					<Icon name={ICON[k]} />
-					<output aria-live="polite" aria-label="{LBL[k]}: {k === 'cycles' ? v : durMin(v)}">{k === 'cycles' ? `× ${v}` : durMin(v)}</output>
-					<button
-						type="button"
-						class="ib"
-						aria-label={t.less(LOW[k])}
-						title={t.less(LOW[k])}
-						disabled={v <= minOf(k)}
-						onclick={() => step(k, -1)}><Icon name="minus" /></button
-					>
-					<button
-						type="button"
-						class="ib"
-						aria-label={t.more(LOW[k])}
-						title={t.more(LOW[k])}
-						disabled={v >= LIM[k][1]}
-						onclick={() => step(k, 1)}><Icon name="plus" /></button
-					>
-				</div>
-			{/each}
-			{#if presets.length}
-				<div class="panel-head preset-head"><h2 id="presets-h">{t.presets}</h2></div>
+			{#if adding}
+				<form class="add" onsubmit={savePreset}>
+					{#each ['work', 'rest', 'cycles'] as const as k (k)}
+						{const v = $derived(value(k))}
+						<div class={['step', k === 'rest' && 'r', k === 'cycles' && 'c']}>
+							<Icon name={ICON[k]} />
+							<output aria-live="polite" aria-label="{LBL[k]}: {k === 'cycles' ? v : durMin(v)}">{k === 'cycles' ? `× ${v}` : durMin(v)}</output>
+							<button
+								type="button"
+								class="ib"
+								aria-label={t.less(LOW[k])}
+								title={t.less(LOW[k])}
+								disabled={busy || v <= LIM[k][0]}
+								onclick={() => step(k, -1)}><Icon name="minus" /></button
+							>
+							<button
+								type="button"
+								class="ib"
+								aria-label={t.more(LOW[k])}
+								title={t.more(LOW[k])}
+								disabled={busy || v >= LIM[k][1]}
+								onclick={() => step(k, 1)}><Icon name="plus" /></button
+							>
+						</div>
+					{/each}
+					<div class="form-actions">
+						<button type="button" class="ib" disabled={busy} aria-label={t.cancel} title={t.cancel} onclick={() => adding = false}>
+							<Icon name="x" />
+						</button>
+						<button type="submit" class="ib ok save-preset" disabled={busy || duplicate} aria-label={t.savePreset} title={t.savePreset}>
+							<Icon name="check" />
+						</button>
+					</div>
+				</form>
+			{/if}
+			{#if app.ready}
 				{#if pomo.live}
 					<p class="preset-hint">{t.presetLocked}</p>
 				{/if}
-				<ul class="list presets" aria-labelledby="presets-h">
-					{#each presets as preset (preset.id)}
+				<ul class="list presets" aria-labelledby="ps-h">
+					{#each visiblePresets as preset (preset.id)}
 						{const label = $derived(`${t.work} ${durMin(preset.work_min)}, ${t.rest} ${durMin(preset.rest_min)}, ${t.cycles} ${preset.cycles}`)}
 						<li class="pair">
-							<button type="button" class="pick" aria-label={label} aria-pressed={selected?.id === preset.id}
+							<button type="button" class="pick" aria-label={label} aria-pressed={(selected?.id ?? 0) === preset.id}
 								disabled={busy || pomo.live || !app.ready} onclick={() => applyPreset(preset)}>
 								<span><Icon name="work" />{durMin(preset.work_min)}</span>
 								<span><Icon name="rest" />{durMin(preset.rest_min)}</span>
 								<span class="preset-count"><Icon name="cycle" />× {preset.cycles}</span>
 							</button>
-							<button type="button" class="ib del" disabled={busy} title={t.delete} aria-label="{t.delete} · {label}"
-								onclick={() => refreshPresets(() => api.deletePreset(preset.id))}>
-								<Icon name="trash" />
-							</button>
+							{#if preset.id}
+								<button type="button" class="ib del" disabled={busy} title={t.delete} aria-label="{t.delete} · {label}"
+									onclick={() => refreshPresets(() => api.deletePreset(preset.id))}>
+									<Icon name="trash" />
+								</button>
+							{/if}
 						</li>
 					{/each}
 				</ul>

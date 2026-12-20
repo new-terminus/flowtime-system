@@ -22,8 +22,9 @@ el reloj activo sigue contando y el nuevo intervalo queda bloqueado hasta la pau
 la fase se detiene hasta la siguiente acción. Si se inicia otro bloque de la misma fase,
 el historial conserva el tiempo del bloque anterior al guardar la sesión.
 
-En Pomodoro, **Guardar configuración** conserva los minutos de trabajo, descanso y
-el número de ciclos en la cuenta. La selección de otra configuración se habilita al
+En Pomodoro, **Configuraciones → +** abre el editor de trabajo, descanso y ciclos.
+Al confirmar con ✓, la configuración se guarda en la cuenta y el editor se cierra.
+La selección de otra configuración se habilita al
 terminar la sesión y deja el reloj listo para iniciar.
 
 En **Configuración → Temporizadores**, el estilo de reloj se aplica a ambos modos.
