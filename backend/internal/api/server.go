@@ -63,6 +63,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PATCH /api/settings", s.authed(s.patchSettings))
 
 	mux.Handle("GET /api/pairs", s.authed(s.listPairs))
+	mux.Handle("GET /api/pomo-presets", s.authed(s.listPresets))
+	mux.Handle("POST /api/pomo-presets", s.authed(s.savePreset))
+	mux.Handle("DELETE /api/pomo-presets/{id}", s.authed(s.deletePreset))
 	mux.Handle("POST /api/pairs", s.authed(s.createPair))
 	mux.Handle("PATCH /api/pairs/{id}", s.authed(s.patchPair))
 	mux.Handle("DELETE /api/pairs/{id}", s.authed(s.deletePair))

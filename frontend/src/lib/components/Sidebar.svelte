@@ -19,11 +19,6 @@
 	]);
 	const bottom: Item[] = $derived([{ view: 'set', label: t.settings, icon: 'set' }]);
 
-	const live = $derived({
-		flow: { on: flow.live, run: !!flow.active },
-		pomo: { on: pomo.live, run: pomo.running }
-	});
-
 	const isCurrent = (v: View) => page.url.pathname === PATHS[v];
 
 	// Indicador de la sección activa: uno por grupo. Dentro del grupo de arriba se desliza entre
@@ -49,7 +44,7 @@
 </script>
 
 {#snippet navItem(it: Item)}
-	{const state = $derived(it.view === 'flow' || it.view === 'pomo' ? live[it.view] : null)}
+	{const running = $derived((it.view === 'flow' && !!flow.active) || (it.view === 'pomo' && pomo.running))}
 	<button
 		type="button"
 		class="nav-item"
@@ -59,8 +54,8 @@
 	>
 		<span class="tile">
 			<Icon name={it.icon} />
-			{#if state?.on}
-				<span class={['live', state.run && 'run']}><span class="sr">{state.run ? t.running : t.paused}</span></span>
+			{#if running}
+				<span class="live run"><span class="sr">{t.running}</span></span>
 			{/if}
 		</span>
 		<span class="label">{it.label}</span>

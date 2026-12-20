@@ -50,6 +50,18 @@ PostgreSQL almacena el hash SHA-256 del token y las contraseñas con Argon2id.
 Las operaciones sobre pares devuelven la lista actualizada. Los cambios parciales de
 ajustes se aplican en una transacción con bloqueo de fila para conservar cambios simultáneos.
 
+## Configuraciones de Pomodoro
+
+Las tres operaciones devuelven las configuraciones de la cuenta, de la más reciente a la más antigua.
+
+| Método y ruta | Función |
+| --- | --- |
+| `GET /pomo-presets` | Lista las configuraciones guardadas. |
+| `POST /pomo-presets` | Guarda `{"work_min":25,"rest_min":5,"cycles":4}` sin duplicar combinaciones. |
+| `DELETE /pomo-presets/{id}` | Elimina la configuración sin modificar los ajustes activos. |
+
+La selección actualiza `pomo_work_min`, `pomo_rest_min` y `pomo_cycles` mediante `PATCH /settings`.
+
 ## Historial
 
 | Método y ruta | Función |
